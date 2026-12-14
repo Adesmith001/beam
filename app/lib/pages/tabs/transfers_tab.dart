@@ -1,0 +1,125 @@
+import 'package:flutter/material.dart';
+import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/pages/progress_page.dart';
+import 'package:localsend_app/pages/receive_history_page.dart';
+import 'package:localsend_app/provider/file_transfer_provider.dart';
+import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/provider/network/server/server_provider.dart';
+import 'package:localsend_isolates/model/session_status.dart';
+import 'package:refena_flutter/refena_flutter.dart';
+import 'package:routerino/routerino.dart';
+
+/// Shows live transfers above the persisted receive history.
+class TransfersTab extends StatelessWidget {
+  const TransfersTab({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final sends = context.watch(sendProvider).values.toList();
+    final receive = context.watch(serverProvider)?.session;
+    final progress = context.watch(fileTransferProvider);
+
+    return Column(
+      children: [
+        if (sends.isNotEmpty || receive != null)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 280),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final session in sends)
+                  _TransferTile(
+                    sessionId: session.sessionId,
+                    peer: session.target.alias,
+                    title: t.progressPage.titleSending,
+                    sending: true,
+                    status: session.status,
+                    progress: _progress(
+                      progress,
+                      session.sessionId,
+                      [
+                        for (final file in session.files.values)
+                          if (file.token != null) (file.file.id, file.file.size),
+                      ],
+                    ),
+                  ),
+                if (receive != null)
+                  _TransferTile(
+                    sessionId: receive.sessionId,
+                    peer: receive.senderAlias,
+                    title: t.progressPage.titleReceiving,
+                    sending: false,
+                    status: receive.status,
+                    progress: _progress(
+                      progress,
+                      receive.sessionId,
+                      [
+                        for (final file in receive.files.values)
+                          if (file.desiredName != null) (file.file.id, file.file.size),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        const Expanded(child: ReceiveHistoryPage(embedded: true)),
+      ],
+    );
+  }
+
+  static double? _progress(FileTransferNotifier notifier, String sessionId, List<(String, int)> files) {
+    if (files.isEmpty) return null;
+    final total = files.fold<int>(0, (sum, file) => sum + file.$2);
+    if (total == 0) {
+      return files.fold<double>(0, (sum, file) => sum + notifier.getProgress(sessionId: sessionId, fileId: file.$1)) / files.length;
+    }
+    return files.fold<double>(0, (sum, file) => sum + file.$2 * notifier.getProgress(sessionId: sessionId, fileId: file.$1)) / total;
+  }
+}
+
+class _TransferTile extends StatelessWidget {
+  final String sessionId;
+  final String peer;
+  final String title;
+  final bool sending;
+  final SessionStatus status;
+  final double? progress;
+
+  const _TransferTile({
+    required this.sessionId,
+    required this.peer,
+    required this.title,
+    required this.sending,
+    required this.status,
+    required this.progress,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final statusText = switch (status) {
+      SessionStatus.waiting => t.sendPage.waiting,
+      SessionStatus.sending => title,
+      SessionStatus.finished => t.general.finished,
+      SessionStatus.finishedWithErrors => t.progressPage.total.title.finishedError,
+      SessionStatus.canceledBySender => t.progressPage.total.title.canceledSender,
+      SessionStatus.canceledByReceiver => t.progressPage.total.title.canceledReceiver,
+      SessionStatus.declined => t.sendPage.rejected,
+      SessionStatus.recipientBusy => t.sendPage.busy,
+      SessionStatus.tooManyAttempts => t.sendPage.tooManyAttempts,
+    };
+    return ListTile(
+      leading: Icon(sending ? Icons.upload_file : Icons.download),
+      title: Text(peer),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(statusText),
+          if (progress != null) LinearProgressIndicator(value: progress!.clamp(0, 1), semanticsLabel: statusText),
+        ],
+      ),
+      onTap: status == SessionStatus.waiting
+          ? null
+          : () => context.push(() => ProgressPage(showAppBar: true, closeSessionOnClose: false, sessionId: sessionId)),
+    );
+  }
+}
