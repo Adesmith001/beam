@@ -16,6 +16,7 @@ pub struct LsHttpClientV2 {
     client: reqwest::Client,
     peer_pinned: bool,
     beam_capability: tokio::sync::OnceCell<(String, u16, bool)>,
+    beam_transfer_id: uuid::Uuid,
 }
 
 impl LsHttpClientV2 {
@@ -75,6 +76,7 @@ impl LsHttpClientV2 {
             client: super::create_reqwest_client(private_key, cert, expected_fingerprint, timeout)?,
             peer_pinned,
             beam_capability: tokio::sync::OnceCell::new(),
+            beam_transfer_id: uuid::Uuid::new_v4(),
         })
     }
 
@@ -98,6 +100,7 @@ impl LsHttpClientV2 {
             client,
             peer_pinned: false,
             beam_capability: tokio::sync::OnceCell::new(),
+            beam_transfer_id: uuid::Uuid::new_v4(),
         })
     }
 
@@ -255,6 +258,7 @@ impl LsHttpClientV2 {
         let response = async {
             let manifest = Manifest {
                 manifest_version: MANIFEST_VERSION,
+                transfer_id: self.beam_transfer_id,
                 upload: payload,
             };
             let enhanced = self.peer_pinned

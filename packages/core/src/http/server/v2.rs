@@ -266,7 +266,7 @@ pub(crate) async fn prepare_upload(
     } else {
         None
     };
-    let mut payload = if use_beam_manifest {
+    let (mut payload, beam_transfer_id) = if use_beam_manifest {
         let manifest = req
             .into_body()
             .collect_to_json::<crate::http::beam::Manifest>(PREPARE_UPLOAD_BODY_LIMIT)
@@ -274,11 +274,11 @@ pub(crate) async fn prepare_upload(
         manifest
             .validate()
             .map_err(|message| AppError::BadRequest(message.to_owned()))?;
-        manifest.upload
+        (manifest.upload, Some(manifest.transfer_id))
     } else {
-        req.into_body()
+        (req.into_body()
             .collect_to_json::<PrepareUploadRequestDtoV2>(PREPARE_UPLOAD_BODY_LIMIT)
-            .await?
+            .await?, None)
     };
 
     if payload.files.is_empty() {
@@ -400,6 +400,7 @@ pub(crate) async fn prepare_upload(
         let mut slot = v2.session.lock().await;
         *slot = Some(SessionStateV2::Active(UploadSessionV2 {
             session_id: session_id.clone(),
+            beam_transfer_id,
             sender_ip: client_info.ip,
             beam_sender_cert,
             files,
@@ -407,7 +408,7 @@ pub(crate) async fn prepare_upload(
     }
     pending_guard.disarm();
 
-    tracing::info!("Upload session created: {session_id}");
+    tracing::info!("Upload session created: {session_id}, Beam transfer: {beam_transfer_id:?}");
 
     Ok(JsonResponse {
         status: StatusCode::OK,
@@ -450,6 +451,7 @@ pub(crate) async fn upload(
         {
             return Err(invalid_token_error());
         }
+        tracing::debug!(beam_transfer_id = ?session.beam_transfer_id, file_id, "Upload authorized");
         let Some(file) = session.files.get_mut(file_id) else {
             return Err(invalid_token_error());
         };

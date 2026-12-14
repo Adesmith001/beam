@@ -20,6 +20,7 @@ pub struct Capabilities {
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {
     pub manifest_version: u16,
+    pub transfer_id: uuid::Uuid,
     #[serde(flatten)]
     pub upload: PrepareUploadRequestDtoV2,
 }
@@ -28,6 +29,9 @@ impl Manifest {
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.manifest_version != MANIFEST_VERSION {
             return Err("Unsupported manifest version");
+        }
+        if self.transfer_id.is_nil() {
+            return Err("Invalid transfer ID");
         }
         if self.upload.files.is_empty() {
             return Err("Empty transfer manifest");
@@ -95,6 +99,7 @@ mod tests {
             .collect();
         serde_json::from_value(json!({
             "manifestVersion": MANIFEST_VERSION,
+            "transferId": uuid::Uuid::new_v4(),
             "info": {
                 "alias": "Test peer",
                 "version": "2.2",
@@ -131,6 +136,9 @@ mod tests {
         payload.manifest_version += 1;
         assert!(payload.validate().is_err());
         payload.manifest_version = MANIFEST_VERSION;
+        payload.transfer_id = uuid::Uuid::nil();
+        assert!(payload.validate().is_err());
+        payload.transfer_id = uuid::Uuid::new_v4();
         payload.upload.files.get_mut("0").unwrap().sha256 = None;
         assert!(payload.validate().is_err());
     }
