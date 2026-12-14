@@ -41,6 +41,16 @@ pub fn create_client(
 }
 
 impl RsHttpClient {
+    #[frb(sync)]
+    pub fn set_beam_transfer_id(&self, transfer_id: String) -> anyhow::Result<()> {
+        let id = uuid::Uuid::parse_str(&transfer_id)?;
+        if id.is_nil() {
+            anyhow::bail!("Invalid Beam transfer ID");
+        }
+        self.inner.set_beam_transfer_id(id);
+        Ok(())
+    }
+
     pub async fn supports_beam_manifest(&self, ip: &str, port: u16) -> Result<bool, RsHttpClientError> {
         self.inner
             .supports_beam_manifest(ip, port)

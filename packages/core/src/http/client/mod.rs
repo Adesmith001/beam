@@ -64,6 +64,13 @@ impl ClientError {
 }
 
 impl LsHttpClient {
+    /// Assigns the app's durable send-session ID to Beam manifests.
+    pub fn set_beam_transfer_id(&self, id: uuid::Uuid) {
+        if let LsHttpClient::V2(client) = self {
+            client.set_beam_transfer_id(id);
+        }
+    }
+
     /// Creates a client for the given protocol version.
     ///
     /// `expected_fingerprint` pins the peer to the certificate with that

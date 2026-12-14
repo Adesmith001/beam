@@ -46,11 +46,13 @@ class HttpUploadFile {
 /// isolate. Up to [_concurrency] files are uploaded in parallel and progress
 /// is reported across the complete list.
 class HttpUploadFilesTask implements BaseHttpUploadTask {
+  final String localSessionId;
   final String? remoteSessionId;
   final List<HttpUploadFile> files;
   final Device device;
 
   HttpUploadFilesTask({
+    required this.localSessionId,
     required this.remoteSessionId,
     required this.files,
     required this.device,
@@ -139,6 +141,7 @@ Future<void> setupHttpUploadIsolate(
       // content can be streamed to a different peer, and shared by all files
       // of the task so the connection is reused.
       final client = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
+      client.setBeamTransferId(transferId: uploadTask.localSessionId);
       var beamPeer = false;
       if (uploadTask.device.https && uploadTask.device.ip != null) {
         try {

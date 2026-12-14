@@ -56,6 +56,8 @@ abstract class RsHttpClient implements RustOpaqueInterface {
     required RegisterDto payload,
   });
 
+  void setBeamTransferId({required String transferId});
+
   Future<bool> supportsBeamManifest({required String ip, required int port});
 
   /// Uploads a single file, emitting [RsUploadEvent]s on [sink].

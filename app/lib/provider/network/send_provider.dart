@@ -94,6 +94,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     // if someone else answers on that address.
     final client = ref.read(httpProvider).pinnedTo(target.fingerprint);
     final sessionId = _uuid.v4();
+    client.setBeamTransferId(transferId: sessionId);
     final createChecksums = ref.read(settingsProvider).createChecksums;
 
     // The ids are assigned upfront, so the checksums calculated below
@@ -699,6 +700,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         .redux(parentIsolateProvider)
         .dispatchTakeResult(
           IsolateHttpUploadFilesAction(
+            localSessionId: sessionId,
             remoteSessionId: sessionState.remoteSessionId,
             files: uploadFiles,
             device: sessionState.target,
