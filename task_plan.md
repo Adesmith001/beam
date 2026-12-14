@@ -124,4 +124,5 @@ Develop on the stable 1.0 foundation. Each line is a separate chunk.
 
 - Chunks 01–10 have implementation commits merged into `main` in two five-chunk batches. Their physical-device acceptance checks remain open until an Android phone and iPhone are available.
 - Chunk 11 is on `development`: Beam capability negotiation, versioned manifests, path validation, TLS peer binding, checksum enforcement, and mixed-file streaming coverage. Android and iOS CI builds are pending. Physical large-file and stock-peer checks remain open.
-- Chunk 12 is in progress: interrupted Beam uploads can retry within an authenticated live session. Durable checkpoints, restart recovery, and byte-offset resume remain to be built.
+- Chunk 12 is in progress: interrupted Beam uploads can retry within an authenticated live session. A durable, chunk-verified receiver journal is implemented; it still needs transport and app integration for byte-offset resume after restart.
+- Chunk 13 is in progress: the Transfers tab shows live sessions and receive history. Queue controls and persistent send history remain to be built.

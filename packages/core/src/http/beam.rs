@@ -3,6 +3,8 @@ use crate::util::filename::{self, Rules};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+pub mod checkpoint;
+
 pub const MANIFEST_VERSION: u16 = 1;
 
 #[derive(Debug, Serialize, Deserialize)]
