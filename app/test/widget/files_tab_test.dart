@@ -1,0 +1,55 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/pages/tabs/files_tab.dart';
+import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
+import 'package:localsend_isolates/model/file_type.dart';
+import 'package:refena_flutter/refena_flutter.dart';
+
+void main() {
+  testWidgets('only a nonempty selection can continue to device selection', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 700);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    var requests = 0;
+    await tester.pumpWidget(
+      RefenaScope(
+        child: MaterialApp(
+          home: Scaffold(body: FilesTab(onChooseDevice: () => requests++)),
+        ),
+      ),
+    );
+
+    final continueLabel = find.text(t.general.continueStr);
+    expect(continueLabel, findsNothing);
+
+    final ref = tester.element(find.byType(FilesTab)).ref;
+    await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsync(
+          AddFilesAction(
+            files: ['notes.txt'],
+            converter: (name) async => CrossFile(
+              name: name,
+              fileType: FileType.text,
+              size: 42,
+              thumbnail: null,
+              asset: null,
+              path: null,
+              bytes: null,
+              lastModified: null,
+              lastAccessed: null,
+            ),
+          ),
+        );
+    await tester.pumpAndSettle();
+
+    expect(find.text(t.sendTab.selection.files(files: 1)), findsOneWidget);
+    await tester.tap(continueLabel);
+    expect(requests, 1);
+    expect(ref.read(selectedSendingFilesProvider).single.name, 'notes.txt');
+  });
+}
