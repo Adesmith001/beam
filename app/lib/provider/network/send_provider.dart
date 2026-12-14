@@ -162,7 +162,21 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     // Calculate the checksums which are part of the request.
     // The files are read and hashed in Rust, one file after another.
     final hashes = <String, String>{};
-    if (createChecksums) {
+    var shouldHashFiles = createChecksums;
+    if (!shouldHashFiles && target.https && target.ip != null) {
+      try {
+        shouldHashFiles = await client.supportsBeamManifest(ip: target.ip!, port: target.port);
+      } catch (error) {
+        _logger.fine('Could not confirm Beam transfer support', error);
+      }
+    }
+    if (state[sessionId] == null) {
+      return;
+    }
+    if (shouldHashFiles) {
+      if (!createChecksums) {
+        state = state.updateSession(sessionId: sessionId, state: (session) => session?.copyWith(hashedFileCount: 0));
+      }
       final hashCancelToken = rust_cancel.createCancellationToken();
       _hashCancelTokens[sessionId] = hashCancelToken;
       try {

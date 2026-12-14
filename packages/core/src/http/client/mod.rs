@@ -115,6 +115,14 @@ impl LsHttpClient {
         }
     }
 
+    /// Whether this pinned TLS peer accepts the current Beam manifest.
+    pub async fn supports_beam_manifest(&self, host: &str, port: u16) -> Result<bool, ClientError> {
+        match self {
+            LsHttpClient::V2(client) => client.supports_beam_manifest(host, port).await,
+            LsHttpClient::V3(_) => Ok(false),
+        }
+    }
+
     pub async fn prepare_upload(
         &self,
         protocol: model::discovery::ProtocolType,

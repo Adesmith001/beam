@@ -610,6 +610,10 @@ pub struct RequestClientInfo {
 }
 
 impl RequestClientInfo {
+    fn matches_beam_certificate(&self, expected: Option<&[u8]>) -> bool {
+        expected.is_none_or(|cert| self.cert.as_deref() == Some(cert))
+    }
+
     /// The fingerprint identifying the client, given the one it `claimed`:
     /// - TLS with a client certificate: the SHA-256 fingerprint (uppercase hex)
     ///   of that certificate, verified during the mTLS handshake.
@@ -664,6 +668,20 @@ async fn handle_request_inner(mut req: Request<Incoming>) -> Result<Response<Box
     let v2_enabled = state.v2.is_some();
 
     match (req.method(), req.uri().path()) {
+        (&Method::GET, "/api/beam/v1/capabilities")
+            if v2_enabled && state.internal.is_some() && client_info.cert.is_some() =>
+        {
+            Ok(response::JsonResponse {
+                status: StatusCode::OK,
+                body: crate::http::beam::Capabilities {
+                    manifest_versions: vec![crate::http::beam::MANIFEST_VERSION],
+                },
+            }
+            .into_response())
+        }
+        (&Method::POST, "/api/beam/v1/prepare-upload") if state.internal.is_some() => {
+            v2::prepare_upload(req, state, client_info, true).await
+        }
         (&Method::POST, "/api/beam/v1/invitation") => {
             invitation::redeem(req, state, client_info).await
         }
@@ -697,7 +715,7 @@ async fn handle_request_inner(mut req: Request<Incoming>) -> Result<Response<Box
                 return Err(AppError::Status(StatusCode::NOT_FOUND));
             }
 
-            v2::prepare_upload(req, state, client_info).await
+            v2::prepare_upload(req, state, client_info, false).await
         }
         (&Method::POST, "/api/localsend/v2/upload") => {
             if !v2_enabled {

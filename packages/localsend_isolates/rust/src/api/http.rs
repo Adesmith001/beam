@@ -41,6 +41,13 @@ pub fn create_client(
 }
 
 impl RsHttpClient {
+    pub async fn supports_beam_manifest(&self, ip: &str, port: u16) -> Result<bool, RsHttpClientError> {
+        self.inner
+            .supports_beam_manifest(ip, port)
+            .await
+            .map_err(RsHttpClientError::from)
+    }
+
     pub async fn register(
         &self,
         protocol: ProtocolType,

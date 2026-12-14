@@ -1,4 +1,5 @@
 use super::{ClientError, ResponseExt, ResultWithPublicKey};
+use crate::http::beam::{Capabilities, Manifest, MANIFEST_VERSION};
 use crate::http::client::url::{ApiVersion, TargetUrl};
 use crate::http::dto_v2::{
     InfoResponseDtoV2, PrepareDownloadResponseDtoV2, PrepareUploadRequestDtoV2,
@@ -13,6 +14,8 @@ use tokio_util::sync::CancellationToken;
 /// HTTP client for LocalSend Protocol v2.2.
 pub struct LsHttpClientV2 {
     client: reqwest::Client,
+    peer_pinned: bool,
+    beam_capability: tokio::sync::OnceCell<(String, u16, bool)>,
 }
 
 impl LsHttpClientV2 {
@@ -67,8 +70,11 @@ impl LsHttpClientV2 {
         expected_fingerprint: Option<String>,
         timeout: Option<std::time::Duration>,
     ) -> Result<Self, ClientError> {
+        let peer_pinned = expected_fingerprint.is_some();
         Ok(Self {
             client: super::create_reqwest_client(private_key, cert, expected_fingerprint, timeout)?,
+            peer_pinned,
+            beam_capability: tokio::sync::OnceCell::new(),
         })
     }
 
@@ -88,7 +94,51 @@ impl LsHttpClientV2 {
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
 
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            peer_pinned: false,
+            beam_capability: tokio::sync::OnceCell::new(),
+        })
+    }
+
+    pub(super) async fn supports_beam_manifest(
+        &self,
+        host: &str,
+        port: u16,
+    ) -> Result<bool, ClientError> {
+        if !self.peer_pinned {
+            return Ok(false);
+        }
+        if let Some((cached_host, cached_port, supported)) = self.beam_capability.get() {
+            if cached_host == host && *cached_port == port {
+                return Ok(*supported);
+            }
+        }
+        let url = TargetUrl {
+            version: ApiVersion::BeamV1,
+            protocol: "https",
+            host: host.to_owned(),
+            port,
+            path: "/capabilities",
+            params: &[],
+        }
+        .to_string();
+        let response = self
+            .client
+            .get(url)
+            .timeout(std::time::Duration::from_secs(3))
+            .send()
+            .await?;
+        let supported = match response.status() {
+            StatusCode::OK => {
+                let capabilities = response.json::<Capabilities>().await?;
+                Ok(capabilities.manifest_versions.contains(&MANIFEST_VERSION))
+            }
+            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => Ok(false),
+            _ => response.into_error().await,
+        }?;
+        let _ = self.beam_capability.set((host.to_owned(), port, supported));
+        Ok(supported)
     }
 
     /// Registers with another device for discovery.
@@ -192,25 +242,37 @@ impl LsHttpClientV2 {
             Some(pin) => &[("pin", pin)],
             None => &[],
         };
-        let url = TargetUrl {
-            version: ApiVersion::V2,
-            protocol: protocol.as_str(),
-            host: ip.to_string(),
-            port,
-            path: "/prepare-upload",
-            params: pin_params,
-        }
-        .to_string();
-
         // Cancellation must also cover reading the response body: a receiver
         // that stalls after sending the headers would otherwise keep the
         // cancelled request alive.
         let response = async {
+            let manifest = Manifest {
+                manifest_version: MANIFEST_VERSION,
+                upload: payload,
+            };
+            let enhanced = self.peer_pinned
+                && protocol == ProtocolType::Https
+                && manifest.validate().is_ok()
+                && self.supports_beam_manifest(ip, port).await?;
+            let (version, body) = if enhanced {
+                (ApiVersion::BeamV1, serde_json::to_string(&manifest)?)
+            } else {
+                (ApiVersion::V2, serde_json::to_string(&manifest.upload)?)
+            };
+            let url = TargetUrl {
+                version,
+                protocol: protocol.as_str(),
+                host: ip.to_string(),
+                port,
+                path: "/prepare-upload",
+                params: pin_params,
+            }
+            .to_string();
             let res = self
                 .client
                 .post(&url)
                 .header("Content-Type", "application/json")
-                .body(serde_json::to_string(&payload)?)
+                .body(body)
                 .send()
                 .await?;
 

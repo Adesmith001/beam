@@ -119,6 +119,15 @@ async fn start_tls_server(identity: &Identity) -> TestServer {
 /// Starts a test server over TLS, optionally with the web pages enabled
 /// (which makes the client certificate optional).
 async fn start_tls_server_with_web(identity: &Identity, web: WebConfig) -> TestServer {
+    start_tls_server_with_capabilities(identity, web, false, true).await
+}
+
+async fn start_tls_server_with_capabilities(
+    identity: &Identity,
+    web: WebConfig,
+    beam: bool,
+    verify_checksums: bool,
+) -> TestServer {
     let _ = tracing_subscriber::fmt().with_test_writer().try_init();
     let prepare_uploads: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let sender_fingerprints: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
@@ -126,6 +135,7 @@ async fn start_tls_server_with_web(identity: &Identity, web: WebConfig) -> TestS
     let received: Arc<Mutex<Vec<(String, Vec<u8>)>>> = Arc::new(Mutex::new(Vec::new()));
 
     let (event_tx, mut event_rx) = mpsc::channel::<ServerEventV2>(16);
+    let (internal_tx, _internal_rx) = mpsc::channel(1);
 
     tokio::spawn({
         let prepare_uploads = prepare_uploads.clone();
@@ -194,10 +204,13 @@ async fn start_tls_server_with_web(identity: &Identity, web: WebConfig) -> TestS
             device_type: None,
             token: identity.fingerprint.clone(),
         },
-        None,
+        beam.then_some(InternalConfig {
+            show_token: uuid::Uuid::new_v4().to_string(),
+            event_tx: internal_tx,
+        }),
         Some(ServerConfigV2 {
             pin: None,
-            verify_checksums: true,
+            verify_checksums,
             event_tx,
         }),
         web,
@@ -258,6 +271,48 @@ fn prepare_upload_request(sender: &Identity, files: &[FileDto]) -> PrepareUpload
             .iter()
             .map(|file| (file.id.clone(), file.clone()))
             .collect(),
+    }
+}
+
+#[tokio::test]
+async fn beam_negotiation_requires_integrity_and_falls_back_for_stock_peers() {
+    let identity = generate_identity();
+    let sender = generate_identity();
+    let other_sender = generate_identity();
+    for beam in [false, true] {
+        let server = start_tls_server_with_capabilities(&identity, WebConfig::default(), beam, false).await;
+        let pinned = client(&sender, Some(&identity.fingerprint));
+        let mut file = file_dto("file-a", 5);
+        file.file_name = "folder/file.bin".to_owned();
+        file.sha256 = Some(localsend::crypto::hash::sha256_hex(b"hello"));
+        let response = pinned
+            .prepare_upload(
+                ProtocolType::Https,
+                "127.0.0.1",
+                server.port,
+                None,
+                prepare_upload_request(&sender, &[file]),
+                None,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap()
+            .response
+            .unwrap();
+        let token = &response.files["file-a"];
+        if beam {
+            let other = client(&other_sender, Some(&identity.fingerprint));
+            let (result, _) = upload_bytes(&other, server.port, &response.session_id, "file-a", token, b"hello").await;
+            assert!(matches!(result, Err(ClientError::StatusCode(error)) if error.status == 403));
+        }
+        let (result, _) = upload_bytes(&pinned, server.port, &response.session_id, "file-a", token, b"world").await;
+        if beam {
+            assert!(matches!(result, Err(ClientError::StatusCode(error)) if error.status == 422));
+            let (result, _) = upload_bytes(&pinned, server.port, &response.session_id, "file-a", token, b"hello").await;
+            result.unwrap();
+        } else {
+            result.unwrap();
+        }
     }
 }
 

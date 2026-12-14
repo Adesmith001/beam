@@ -243,6 +243,7 @@ pub(crate) async fn prepare_upload(
     req: Request<Incoming>,
     state: AppState,
     client_info: RequestClientInfo,
+    use_beam_manifest: bool,
 ) -> Result<Response<BoxedBody>, AppError> {
     let v2 = require_v2(&state)?;
     let query = parse_query(req.uri().query());
@@ -255,10 +256,30 @@ pub(crate) async fn prepare_upload(
     )
     .await?;
 
-    let mut payload = req
-        .into_body()
-        .collect_to_json::<PrepareUploadRequestDtoV2>(PREPARE_UPLOAD_BODY_LIMIT)
-        .await?;
+    let beam_sender_cert = if use_beam_manifest {
+        Some(
+            client_info
+                .cert
+                .clone()
+                .ok_or(AppError::Status(StatusCode::FORBIDDEN))?,
+        )
+    } else {
+        None
+    };
+    let mut payload = if use_beam_manifest {
+        let manifest = req
+            .into_body()
+            .collect_to_json::<crate::http::beam::Manifest>(PREPARE_UPLOAD_BODY_LIMIT)
+            .await?;
+        manifest
+            .validate()
+            .map_err(|message| AppError::BadRequest(message.to_owned()))?;
+        manifest.upload
+    } else {
+        req.into_body()
+            .collect_to_json::<PrepareUploadRequestDtoV2>(PREPARE_UPLOAD_BODY_LIMIT)
+            .await?
+    };
 
     if payload.files.is_empty() {
         return Err(AppError::BadRequest("No files provided".to_string()));
@@ -300,6 +321,7 @@ pub(crate) async fn prepare_upload(
         *slot = Some(SessionStateV2::Pending(PendingSessionV2 {
             session_id: session_id.clone(),
             sender_ip: client_info.ip,
+            beam_sender_cert: beam_sender_cert.clone(),
             cancel: cancelled.clone(),
         }));
     }
@@ -379,6 +401,7 @@ pub(crate) async fn prepare_upload(
         *slot = Some(SessionStateV2::Active(UploadSessionV2 {
             session_id: session_id.clone(),
             sender_ip: client_info.ip,
+            beam_sender_cert,
             files,
         }));
     }
@@ -416,12 +439,15 @@ pub(crate) async fn upload(
     };
 
     // Validate the request and mark the file as in progress.
-    let file_dto = {
+    let (file_dto, verify_checksums) = {
         let mut slot = v2.session.lock().await;
         let Some(SessionStateV2::Active(session)) = slot.as_mut() else {
             return Err(invalid_token_error());
         };
-        if session.session_id != *session_id || session.sender_ip != client_info.ip {
+        if session.session_id != *session_id
+            || session.sender_ip != client_info.ip
+            || !client_info.matches_beam_certificate(session.beam_sender_cert.as_deref())
+        {
             return Err(invalid_token_error());
         }
         let Some(file) = session.files.get_mut(file_id) else {
@@ -432,14 +458,17 @@ pub(crate) async fn upload(
         }
         file.status = FileStatusV2::InProgress;
         file.attempts = file.attempts.saturating_add(1);
-        file.dto.clone()
+        (
+            file.dto.clone(),
+            v2.verify_checksums || session.beam_sender_cert.is_some(),
+        )
     };
 
     // Marks the file as failed if this request is aborted mid-transfer.
     let mut upload_guard = UploadGuard::new(v2.clone(), session_id.clone(), file_id.clone());
 
     let file_size = file_dto.size;
-    let expected_sha256 = match v2.verify_checksums {
+    let expected_sha256 = match verify_checksums {
         true => file_dto.sha256.clone(),
         false => None,
     };
@@ -506,6 +535,8 @@ pub(crate) async fn cancel(
         match slot.as_ref() {
             Some(SessionStateV2::Pending(pending))
                 if pending.sender_ip == client_info.ip
+                    && client_info
+                        .matches_beam_certificate(pending.beam_sender_cert.as_deref())
                     && session_id.is_none_or(|id| *id == pending.session_id) =>
             {
                 tracing::info!(
@@ -530,7 +561,10 @@ pub(crate) async fn cancel(
             let mut slot = v2.session.lock().await;
             match slot.as_ref() {
                 Some(SessionStateV2::Active(session))
-                    if session.session_id == *session_id && session.sender_ip == client_info.ip =>
+                    if session.session_id == *session_id
+                        && session.sender_ip == client_info.ip
+                        && client_info
+                            .matches_beam_certificate(session.beam_sender_cert.as_deref()) =>
                 {
                     *slot = None;
                     true
