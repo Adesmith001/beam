@@ -1043,20 +1043,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiHttpRsHttpClientUploadConstMeta => const TaskConstMeta(
     debugName: 'RsHttpClient_upload',
     argNames: [
-      "that",
-      "sink",
-      "protocol",
-      "ip",
-      "port",
-      "publicKey",
-      "sessionId",
-      "fileId",
-      "token",
-      "binary",
-      "path",
-      "fileDescriptor",
-      "contentLength",
-      "cancelToken",
+      'that',
+      'sink',
+      'protocol',
+      'ip',
+      'port',
+      'publicKey',
+      'sessionId',
+      'fileId',
+      'token',
+      'binary',
+      'path',
+      'fileDescriptor',
+      'contentLength',
+      'cancelToken',
     ],
   );
 
@@ -2218,20 +2218,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiDiscoveryStartDiscoveryConstMeta => const TaskConstMeta(
     debugName: 'start_discovery',
     argNames: [
-      "group",
-      "port",
-      "networkWhitelist",
-      "networkBlacklist",
-      "alias",
-      "version",
-      "deviceModel",
-      "deviceType",
-      "fingerprint",
-      "protocol",
-      "download",
-      "certPem",
-      "privateKeyPem",
-      "timeoutMs",
+      'group',
+      'port',
+      'networkWhitelist',
+      'networkBlacklist',
+      'alias',
+      'version',
+      'deviceModel',
+      'deviceType',
+      'fingerprint',
+      'protocol',
+      'download',
+      'certPem',
+      'privateKeyPem',
+      'timeoutMs',
     ],
   );
 
@@ -2320,7 +2320,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       try {
         rawOutput = Box(await raw(arg0));
       } catch (e, s) {
-        rawError = Box(AnyhowException("$e\n\n$s"));
+        rawError = Box(AnyhowException('$e\n\n$s'));
       }
 
       final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -3366,7 +3366,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           host: dco_decode_String(raw[1]),
         );
       default:
-        throw Exception("unreachable");
+        throw Exception('unreachable');
     }
   }
 
@@ -3402,7 +3402,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           error: dco_decode_String(raw[2]),
         );
       default:
-        throw Exception("unreachable");
+        throw Exception('unreachable');
     }
   }
 
@@ -3419,7 +3419,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           hash: dco_decode_String(raw[1]),
         );
       default:
-        throw Exception("unreachable");
+        throw Exception('unreachable');
     }
   }
 
@@ -3453,7 +3453,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           dco_decode_String(raw[1]),
         );
       default:
-        throw Exception("unreachable");
+        throw Exception('unreachable');
     }
   }
 
@@ -3521,7 +3521,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           error: dco_decode_String(raw[1]),
         );
       default:
-        throw Exception("unreachable");
+        throw Exception('unreachable');
     }
   }
 
@@ -3568,7 +3568,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           error: dco_decode_box_autoadd_rs_http_client_error(raw[1]),
         );
       default:
-        throw Exception("unreachable");
+        throw Exception('unreachable');
     }
   }
 
@@ -3618,7 +3618,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           dco_decode_String(raw[1]),
         );
       default:
-        throw Exception("unreachable");
+        throw Exception('unreachable');
     }
   }
 
@@ -3722,7 +3722,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 2:
         return WebMode_Upload();
       default:
-        throw Exception("unreachable");
+        throw Exception('unreachable');
     }
   }
 
@@ -3784,7 +3784,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           code: dco_decode_u_16(raw[1]),
         );
       default:
-        throw Exception("unreachable");
+        throw Exception('unreachable');
     }
   }
 
