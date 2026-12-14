@@ -1,6 +1,9 @@
 {
   "appName": "LocalSend",
   "beam": {
+    "nearbyEmpty": "No nearby devices found",
+    "nearbyRecovery": "Open Beam or LocalSend on the other device. Use the same Wi-Fi network or a hotspot that allows devices to communicate. If discovery still fails, enter the receiver’s IP address.",
+    "enterIpAddress": "Enter IP address",
     "nearby": "Nearby",
     "transfers": "Transfers",
     "onboardingTitle": "Set up Beam",

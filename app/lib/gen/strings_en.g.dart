@@ -84,6 +84,16 @@ class Translations$beam$en {
 
   // Translations
 
+  /// en: 'No nearby devices found'
+  String get nearbyEmpty => 'No nearby devices found';
+
+  /// en: 'Open Beam or LocalSend on the other device. Use the same Wi-Fi network or a hotspot that allows devices to communicate. If discovery still fails, enter the receiver’s IP address.'
+  String get nearbyRecovery =>
+      'Open Beam or LocalSend on the other device. Use the same Wi-Fi network or a hotspot that allows devices to communicate. If discovery still fails, enter the receiver’s IP address.';
+
+  /// en: 'Enter IP address'
+  String get enterIpAddress => 'Enter IP address';
+
   /// en: 'Nearby'
   String get nearby => 'Nearby';
 

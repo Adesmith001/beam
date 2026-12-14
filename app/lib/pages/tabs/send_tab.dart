@@ -23,7 +23,6 @@ import 'package:localsend_app/widget/dialogs/add_file_dialog.dart';
 import 'package:localsend_app/widget/dialogs/send_mode_help_dialog.dart';
 import 'package:localsend_app/widget/file_thumbnail.dart';
 import 'package:localsend_app/widget/list_tile/device_list_tile.dart';
-import 'package:localsend_app/widget/list_tile/device_placeholder_list_tile.dart';
 import 'package:localsend_app/widget/opacity_slideshow.dart';
 import 'package:localsend_app/widget/responsive_builder.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
@@ -201,11 +200,18 @@ class SendTab extends StatelessWidget {
               ],
             ),
             if (vm.nearbyDevices.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 10, left: _horizontalPadding, right: _horizontalPadding),
-                child: Opacity(
-                  opacity: 0.3,
-                  child: DevicePlaceholderListTile(),
+              ListTile(
+                leading: const Icon(Icons.wifi_find),
+                title: Text(t.beam.nearbyEmpty),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(t.beam.nearbyRecovery),
+                    TextButton(
+                      onPressed: () async => vm.onTapAddress(context),
+                      child: Text(t.beam.enterIpAddress),
+                    ),
+                  ],
                 ),
               ),
             ...vm.nearbyDevices.map((device) {
