@@ -41,7 +41,7 @@ The debug application ID is `com.adesmith001.beam.debug`.
 
 ### iOS
 
-On macOS with Xcode installed, run this command from `app/` to build an unsigned app for iPhone.
+On macOS with Xcode 26 installed, run this command from `app/` to build an unsigned app for iPhone.
 
 ```sh
 fvm flutter build ios --debug --no-codesign
