@@ -44,7 +44,9 @@ const _optionsAll = _EntryOption.values;
 final _optionsWithoutOpen = [_EntryOption.info, _EntryOption.delete];
 
 class ReceiveHistoryPage extends StatelessWidget {
-  const ReceiveHistoryPage({super.key});
+  final bool embedded;
+
+  const ReceiveHistoryPage({this.embedded = false, super.key});
 
   Future<void> _openFile(
     BuildContext context,
@@ -67,7 +69,8 @@ class ReceiveHistoryPage extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(t.receiveHistoryPage.title),
+        title: Text(embedded ? t.beam.transfers : t.receiveHistoryPage.title),
+        automaticallyImplyLeading: !embedded,
       ),
       body: ResponsiveListView(
         padding: const EdgeInsets.symmetric(vertical: 20),

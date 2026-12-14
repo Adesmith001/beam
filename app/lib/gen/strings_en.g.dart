@@ -46,6 +46,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
   /// en: 'LocalSend'
   String get appName => 'LocalSend';
 
+  late final Translations$beam$en beam = Translations$beam$en.internal(_root);
   late final Translations$general$en general = Translations$general$en.internal(_root);
   late final Translations$receiveTab$en receiveTab = Translations$receiveTab$en.internal(_root);
   late final Translations$sendTab$en sendTab = Translations$sendTab$en.internal(_root);
@@ -73,6 +74,96 @@ class Translations with BaseTranslations<AppLocale, Translations> {
   late final Translations$tray$en tray = Translations$tray$en.internal(_root);
   late final Translations$web$en web = Translations$web$en.internal(_root);
   late final Translations$assetPicker$en assetPicker = Translations$assetPicker$en.internal(_root);
+}
+
+// Path: beam
+class Translations$beam$en {
+  Translations$beam$en.internal(this._root);
+
+  final Translations _root; // ignore: unused_field
+
+  // Translations
+
+  /// en: 'Nearby'
+  String get nearby => 'Nearby';
+
+  /// en: 'Transfers'
+  String get transfers => 'Transfers';
+
+  /// en: 'Set up Beam'
+  String get onboardingTitle => 'Set up Beam';
+
+  /// en: 'Beam uses your local network to find nearby devices and send files.'
+  String get onboardingDescription => 'Beam uses your local network to find nearby devices and send files.';
+
+  /// en: 'Device name'
+  String get deviceName => 'Device name';
+
+  /// en: 'Could not save your device name. Try again.'
+  String get saveDeviceNameError => 'Could not save your device name. Try again.';
+
+  /// en: 'Beam files'
+  String get appFiles => 'Beam files';
+
+  /// en: 'This folder is empty.'
+  String get emptyFolder => 'This folder is empty.';
+
+  /// en: 'Could not open this folder.'
+  String get folderUnavailable => 'Could not open this folder.';
+
+  /// en: 'This file is no longer available.'
+  String get fileUnavailable => 'This file is no longer available.';
+
+  /// en: 'Try again'
+  String get retry => 'Try again';
+
+  /// en: 'Connected folders'
+  String get connectedFolders => 'Connected folders';
+
+  /// en: 'Connect a folder'
+  String get connectFolder => 'Connect a folder';
+
+  /// en: 'Reconnect this folder'
+  String get reconnectFolder => 'Reconnect this folder';
+
+  /// en: 'Connect a folder to browse it here.'
+  String get noConnectedFolders => 'Connect a folder to browse it here.';
+
+  /// en: 'Photos'
+  String get photos => 'Photos';
+
+  /// en: 'Videos'
+  String get videos => 'Videos';
+
+  /// en: 'Audio'
+  String get audio => 'Audio';
+
+  /// en: 'Choose photos and videos'
+  String get choosePhotosAndVideos => 'Choose photos and videos';
+
+  /// en: 'Allow media access to browse your library. You can still choose individual files.'
+  String get mediaAccessDenied => 'Allow media access to browse your library. You can still choose individual files.';
+
+  /// en: 'Only the items you’ve allowed appear here.'
+  String get limitedMediaAccess => 'Only the items you’ve allowed appear here.';
+
+  /// en: 'Browse photo library'
+  String get browsePhotoLibrary => 'Browse photo library';
+
+  /// en: 'Manage Photos access'
+  String get managePhotoAccess => 'Manage Photos access';
+
+  /// en: 'The system picker may download the items you choose from iCloud.'
+  String get pickerMayDownload => 'The system picker may download the items you choose from iCloud.';
+
+  /// en: 'Download this item on your device before sending it offline.'
+  String get cloudOnly => 'Download this item on your device before sending it offline.';
+
+  /// en: 'Choose a still image or a standalone video to send this item.'
+  String get compoundAsset => 'Choose a still image or a standalone video to send this item.';
+
+  /// en: 'The system Photos picker requires iOS 14 or later.'
+  String get photoPickerVersion => 'The system Photos picker requires iOS 14 or later.';
 }
 
 // Path: general

@@ -69,6 +69,7 @@ const _alwaysOnTop = 'ls_always_on_top';
 // Settings
 const _showToken = 'ls_show_token';
 const _aliasKey = 'ls_alias';
+const _beamOnboardingComplete = 'beam_onboarding_complete';
 const _themeKey = 'ls_theme'; // now called brightness
 const _colorKey = 'ls_color';
 const _customColorKey = 'ls_custom_color'; // RRGGBB hex, used by ColorMode.custom
@@ -285,6 +286,12 @@ class PersistenceService {
 
   Future<void> setAlias(String alias) async {
     await _prefs.setString(_aliasKey, alias);
+  }
+
+  bool get isBeamOnboardingComplete => _prefs.getBool(_beamOnboardingComplete) ?? false;
+
+  Future<void> completeBeamOnboarding() async {
+    await _prefs.setBool(_beamOnboardingComplete, true);
   }
 
   ThemeMode getTheme() {

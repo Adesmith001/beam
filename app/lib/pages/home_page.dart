@@ -6,6 +6,7 @@ import 'package:localsend_app/config/init.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
+import 'package:localsend_app/pages/receive_history_page.dart';
 import 'package:localsend_app/pages/tabs/files_tab.dart';
 import 'package:localsend_app/pages/tabs/receive_tab.dart';
 import 'package:localsend_app/pages/tabs/send_tab.dart';
@@ -13,6 +14,8 @@ import 'package:localsend_app/pages/tabs/settings_tab.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
+import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/widget/beam_glass_panel.dart';
 import 'package:localsend_app/widget/responsive_builder.dart';
 import 'package:localsend_app/widget/tv_focus_ring.dart';
 import 'package:localsend_app/widget/tv_side_menu_focus.dart';
@@ -22,12 +25,18 @@ enum HomeTab {
   files(Icons.folder_outlined),
   receive(Icons.wifi),
   send(Icons.send),
-  settings(Icons.settings)
+  settings(Icons.settings),
+  transfers(Icons.swap_vert)
   ;
 
   const HomeTab(this.icon);
 
   final IconData icon;
+
+  static const beamDestinations = [files, send, transfers, settings];
+  static const desktopDestinations = [files, receive, send, settings];
+
+  HomeTab get beamDestination => this == receive ? send : this;
 
   String get label {
     switch (this) {
@@ -39,6 +48,8 @@ enum HomeTab {
         return t.sendTab.title;
       case HomeTab.settings:
         return t.settingsTab.title;
+      case HomeTab.transfers:
+        return t.beam.transfers;
     }
   }
 }
@@ -77,6 +88,10 @@ class _HomePageState extends State<HomePage> with Refena {
   Widget build(BuildContext context) {
     Translations.of(context); // rebuild on locale change
     final vm = context.watch(homePageControllerProvider);
+    final isBeamMobile = checkPlatformCanReceiveShareIntent() && !context.watch(tvProvider);
+    final destinations = isBeamMobile ? HomeTab.beamDestinations : HomeTab.desktopDestinations;
+    final selected = destinations.indexOf(isBeamMobile ? vm.currentTab.beamDestination : vm.currentTab);
+    String destinationLabel(HomeTab tab) => isBeamMobile && tab == HomeTab.send ? t.beam.nearby : tab.label;
 
     return DropTarget(
       onDragEntered: (_) {
@@ -114,32 +129,32 @@ class _HomePageState extends State<HomePage> with Refena {
         builder: (sizingInformation) {
           return Scaffold(
             body: TvSideMenuFocus(
-              selectedIndex: vm.currentTab.index,
+              selectedIndex: selected,
               menu: sizingInformation.isMobile
                   ? null
                   : NavigationRail(
-                      selectedIndex: vm.currentTab.index,
-                      onDestinationSelected: (index) => vm.changeTab(HomeTab.values[index]),
+                      selectedIndex: selected,
+                      onDestinationSelected: (index) => vm.changeTab(destinations[index]),
                       extended: sizingInformation.isDesktop,
                       backgroundColor: Theme.of(context).cardColorWithElevation,
                       leading: sizingInformation.isDesktop
-                          ? const Column(
+                          ? Column(
                               children: [
-                                SizedBox(height: 20),
+                                const SizedBox(height: 20),
                                 Text(
-                                  'LocalSend',
-                                  style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
+                                  isBeamMobile ? 'Beam' : t.appName,
+                                  style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
                                   textAlign: TextAlign.center,
                                 ),
-                                SizedBox(height: 20),
+                                const SizedBox(height: 20),
                               ],
                             )
                           : null,
-                      destinations: HomeTab.values.map((tab) {
+                      destinations: destinations.map((tab) {
                         return NavigationRailDestination(
                           // The initial tab, not the current one: the tab is only set after the first frame.
                           icon: _RailIcon(icon: tab.icon, autofocus: tab == widget.initialTab),
-                          label: Text(tab.label),
+                          label: Text(destinationLabel(tab)),
                         );
                       }).toList(),
                     ),
@@ -152,9 +167,15 @@ class _HomePageState extends State<HomePage> with Refena {
                       physics: const NeverScrollableScrollPhysics(),
                       children: [
                         FilesTab(onChooseDevice: () => vm.changeTab(HomeTab.send)),
-                        const ReceiveTab(),
-                        const SendTab(),
+                        if (isBeamMobile) ...[
+                          _NearbyPane(tab: HomeTab.receive, onChangeTab: vm.changeTab, child: const ReceiveTab()),
+                          _NearbyPane(tab: HomeTab.send, onChangeTab: vm.changeTab, child: const SendTab()),
+                        ] else ...[
+                          const ReceiveTab(),
+                          const SendTab(),
+                        ],
                         const SettingsTab(),
+                        if (isBeamMobile) const ReceiveHistoryPage(embedded: true),
                       ],
                     ),
                     if (_dragAndDropIndicator)
@@ -178,16 +199,49 @@ class _HomePageState extends State<HomePage> with Refena {
             ),
             bottomNavigationBar: sizingInformation.isMobile
                 ? NavigationBar(
-                    selectedIndex: vm.currentTab.index,
-                    onDestinationSelected: (index) => vm.changeTab(HomeTab.values[index]),
-                    destinations: HomeTab.values.map((tab) {
-                      return NavigationDestination(icon: Icon(tab.icon), label: tab.label);
+                    selectedIndex: selected,
+                    onDestinationSelected: (index) => vm.changeTab(destinations[index]),
+                    destinations: destinations.map((tab) {
+                      return NavigationDestination(icon: Icon(tab.icon), label: destinationLabel(tab));
                     }).toList(),
                   )
                 : null,
           );
         },
       ),
+    );
+  }
+}
+
+class _NearbyPane extends StatelessWidget {
+  final HomeTab tab;
+  final ValueChanged<HomeTab> onChangeTab;
+  final Widget child;
+
+  const _NearbyPane({required this.tab, required this.onChangeTab, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+          child: BeamGlassPanel(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+              child: SegmentedButton<HomeTab>(
+                segments: [
+                  ButtonSegment(value: HomeTab.send, label: Text(t.sendTab.title)),
+                  ButtonSegment(value: HomeTab.receive, label: Text(t.receiveTab.title)),
+                ],
+                selected: {tab},
+                onSelectionChanged: (selection) => onChangeTab(selection.single),
+              ),
+            ),
+          ),
+        ),
+        Expanded(child: child),
+      ],
     );
   }
 }

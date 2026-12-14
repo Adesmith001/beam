@@ -38,6 +38,7 @@ private const val API_LEVEL_ANDROID_17 = 37
 class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
+    private val beamFiles by lazy { BeamAndroidFiles(this) }
 
     /// share_handler drops share intents arriving via onNewIntent while the Dart side
     /// is not subscribed to its media stream yet, which happens when this singleTask
@@ -140,7 +141,7 @@ class MainActivity : FlutterActivity() {
                     }
                 }
 
-                else -> result.notImplemented()
+                else -> if (!beamFiles.handle(call, result)) result.notImplemented()
             }
         }
     }
@@ -155,6 +156,7 @@ class MainActivity : FlutterActivity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        beamFiles.onRequestPermissionsResult(requestCode)
         if (requestCode == REQUEST_CODE_LOCAL_NETWORK) {
             pendingPermissionResult?.success(grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED)
             pendingPermissionResult = null
@@ -349,6 +351,8 @@ class MainActivity : FlutterActivity() {
     @Override
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (beamFiles.onActivityResult(requestCode, resultCode, data)) return
+        if (requestCode != REQUEST_CODE_PICK_DIRECTORY && requestCode != REQUEST_CODE_PICK_DIRECTORY_PATH && requestCode != REQUEST_CODE_PICK_FILE) return
         if (resultCode == Activity.RESULT_CANCELED) {
             pendingResult?.error("CANCELED", "Canceled", null)
             pendingResult = null

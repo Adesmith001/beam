@@ -140,7 +140,9 @@
 
     <!-- Permissions -->
     <key>NSPhotoLibraryUsageDescription</key>
-    <string>The app needs photo library access so that the user can select photos to share.</string>
+    <string>Beam can browse and share photos and videos you allow it to access.</string>
+    <key>PHPhotoLibraryPreventAutomaticLimitedAccessAlert</key>
+    <true/>
     <key>NSPhotoLibraryAddUsageDescription</key>
     <string>The app saves received media to the photo library.</string>
     <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
