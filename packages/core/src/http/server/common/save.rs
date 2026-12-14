@@ -54,6 +54,14 @@ pub enum FileUploadTarget {
         progress_tx: Option<mpsc::Sender<u64>>,
     },
 
+    /// Publishes a new file only after the upload has been verified. An existing
+    /// destination is preserved if it appears while the upload is in progress.
+    NewPath {
+        path: PathBuf,
+        result_tx: oneshot::Sender<Result<(), String>>,
+        progress_tx: Option<mpsc::Sender<u64>>,
+    },
+
     /// The server writes the file to this raw file descriptor (Android only)
     /// and reports the result on `result_tx`.
     ///
@@ -116,6 +124,7 @@ pub(crate) async fn save_req_to_target(
     // For [FileUploadTarget::Path] and [FileUploadTarget::Fd], the application's
     // result channel is answered by this function once the complete outcome
     // (including the checksum verification) is known.
+    let mut staged_path = None;
     let (binary_tx, result_rx, app_result_tx) = match target {
         FileUploadTarget::Stream {
             binary_tx,
@@ -132,6 +141,43 @@ pub(crate) async fn save_req_to_target(
                         .await
                         .map_err(|e| format!("Failed to create {}: {e}", path.display()))
                 },
+                file_size,
+                progress_tx,
+                timestamps,
+            );
+            (binary_tx, result_rx, Some(result_tx))
+        }
+        FileUploadTarget::NewPath {
+            path,
+            result_tx,
+            progress_tx,
+        } => {
+            let parent = path
+                .parent()
+                .filter(|parent| !parent.as_os_str().is_empty())
+                .unwrap_or_else(|| std::path::Path::new("."))
+                .to_path_buf();
+            let staged = tokio::task::spawn_blocking(move || {
+                tempfile::Builder::new()
+                    .prefix(".beam-")
+                    .suffix(".part")
+                    .tempfile_in(parent)
+            })
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|result| result.map_err(|error| error.to_string()));
+            let staged = match staged {
+                Ok(staged) => staged,
+                Err(error) => {
+                    let _ =
+                        result_tx.send(Err(format!("Failed to create a receive file: {error}")));
+                    return SaveResult::Failed;
+                }
+            };
+            let (file, temporary_path) = staged.into_parts();
+            staged_path = Some((temporary_path, path));
+            let (binary_tx, result_rx) = spawn_file_writer(
+                async move { Ok(tokio::fs::File::from_std(file)) },
                 file_size,
                 progress_tx,
                 timestamps,
@@ -233,6 +279,22 @@ pub(crate) async fn save_req_to_target(
             }
         }
 
+        if let Some((staged, destination)) = staged_path {
+            let published = tokio::task::spawn_blocking(move || {
+                staged
+                    .persist_noclobber(destination)
+                    .map_err(|error| error.to_string())
+            })
+            .await
+            .map_err(|error| error.to_string())
+            .and_then(|result| result);
+            if let Err(error) = published {
+                break 'outcome (
+                    SaveResult::Failed,
+                    Some(format!("Failed to publish received file: {error}")),
+                );
+            }
+        }
         (SaveResult::Success, None)
     };
 

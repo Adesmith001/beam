@@ -13,6 +13,7 @@ import 'package:localsend_app/widget/dialogs/file_name_input_dialog.dart';
 import 'package:localsend_app/widget/dialogs/quick_actions_dialog.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ReceiveOptionsPage extends StatelessWidget {
@@ -30,6 +31,7 @@ class ReceiveOptionsPage extends StatelessWidget {
       );
     }
     final selectState = ref.watch(selectedReceivingFilesProvider);
+    final selectedBytes = vm.files.where((file) => selectState.containsKey(file.id)).fold(0, (size, file) => size + file.size);
 
     return Scaffold(
       appBar: AppBar(
@@ -63,7 +65,26 @@ class ReceiveOptionsPage extends StatelessWidget {
                   ],
                 ),
                 const SizedBox(height: 5),
+                Text(
+                  '${t.receivePage.subTitle(n: selectState.length)} · ${selectedBytes.asReadableFileSize}',
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 5),
                 Text(checkPlatformWithFileSystem() ? receiveSession.destinationDirectory : t.receiveOptionsPage.appDirectory),
+                if (checkPlatform([TargetPlatform.android]))
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: TextButton.icon(
+                      icon: const Icon(Icons.folder),
+                      label: Text(t.beam.appFiles),
+                      onPressed: () async {
+                        final directory = await getApplicationDocumentsDirectory();
+                        if (context.mounted && ref.read(serverProvider)?.session?.sessionId == receiveSession.sessionId) {
+                          ref.notifier(serverProvider).setSessionDestinationDir(directory.path);
+                        }
+                      },
+                    ),
+                  ),
                 if (checkPlatformWithGallery())
                   Column(
                     crossAxisAlignment: CrossAxisAlignment.start,

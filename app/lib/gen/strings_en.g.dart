@@ -127,6 +127,9 @@ class Translations$beam$en {
   /// en: 'Camera unavailable. Allow camera access in settings or paste the invitation.'
   String get cameraUnavailable => 'Camera unavailable. Allow camera access in settings or paste the invitation.';
 
+  /// en: 'There isn’t enough space for the selected files. Choose a different destination or deselect some files.'
+  String get receiveStorageFull => 'There isn’t enough space for the selected files. Choose a different destination or deselect some files.';
+
   /// en: 'Nearby'
   String get nearby => 'Nearby';
 

@@ -15,6 +15,7 @@
     "connectionInvitationExpired": "Invitation expired",
     "confirmConnectionPeer": "Connect to {name}?",
     "cameraUnavailable": "Camera unavailable. Allow camera access in settings or paste the invitation.",
+    "receiveStorageFull": "There isn’t enough space for the selected files. Choose a different destination or deselect some files.",
     "nearby": "Nearby",
     "transfers": "Transfers",
     "onboardingTitle": "Set up Beam",

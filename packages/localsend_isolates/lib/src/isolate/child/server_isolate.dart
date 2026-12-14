@@ -362,11 +362,11 @@ class _ReceiveSession {
   /// Directories already created inside the destination, shared across all
   /// files of the session.
   final Set<String> createdDirectories = {};
+  final Set<String> reservedPaths = {};
 
   /// One queue per file ID, so that uploads of the same file do not overlap.
   ///
-  /// A sender may upload the same file again after it was rejected because of
-  /// a checksum mismatch. Both attempts write to the same [targets] entry.
+  /// A sender may upload the same file again after a checksum mismatch.
   final Map<String, FutureQueue> uploads = {};
 
   /// The destination of each file of this session, by file ID.
@@ -654,8 +654,7 @@ Future<void> _handleFileUpload({
 
   final FileSaveTarget target;
   try {
-    // A previous attempt at this file already picked a destination, which this
-    // attempt overwrites instead of creating a numbered version.
+    // A previous attempt can reuse its reserved destination.
     final previous = session.targets[fileId];
     target = previous != null
         ? await reopenFileSaveTarget(previous)
@@ -665,6 +664,7 @@ Future<void> _handleFileUpload({
             fileName: desiredName,
             saveToGallery: shouldSaveToGallery,
             createdDirectories: session.createdDirectories,
+            reservedPaths: session.reservedPaths,
             androidSdkInt: config.androidSdkInt,
           );
     session.targets[fileId] = target;
@@ -704,8 +704,17 @@ Future<void> _handleFileUpload({
       );
     }
   } catch (e, st) {
-    // The incomplete file is kept: a retry of this file overwrites it, and
-    // otherwise it stays behind as the partial file of a failed transfer.
+    // Filesystem writes are staged by Rust. SAF providers expose the created
+    // document immediately, so remove it before another attempt can begin.
+    if (target.fileDescriptor != null) {
+      try {
+        if (await deleteIncompleteReceiveAndroid(target.displayPath)) {
+          session.targets.remove(fileId);
+        }
+      } catch (error, stackTrace) {
+        _logger.warning('Could not clean up an incomplete receive', error, stackTrace);
+      }
+    }
     _logger.severe('Failed to save file', e, st);
     emitFailed(e);
     return;
@@ -721,6 +730,7 @@ Future<void> _handleFileUpload({
         fileName: desiredName,
         isImage: isImage,
         createdDirectories: session.createdDirectories,
+        reservedPaths: session.reservedPaths,
       );
     } else {
       filePath = target.displayPath;

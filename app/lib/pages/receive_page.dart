@@ -160,26 +160,27 @@ class _ReceivePageState extends State<ReceivePage> with Refena {
                                           style: smallUi ? null : Theme.of(context).textTheme.titleLarge,
                                           textAlign: TextAlign.center,
                                         ),
-                                        if (vm.showSenderInfo && vm.message == null)
+                                        if (vm.message == null)
                                           Padding(
                                             padding: const EdgeInsets.only(top: 8),
                                             child: Row(
                                               mainAxisAlignment: MainAxisAlignment.center,
                                               children: [
-                                                TextButton.icon(
-                                                  onPressed: !vm.sender.https
-                                                      ? null
-                                                      : () async => await context.push(
-                                                          () => VerifyPage(
-                                                            fingerprint: CombinedFingerprint.load(context, vm.sender.fingerprint),
+                                                if (vm.showSenderInfo)
+                                                  TextButton.icon(
+                                                    onPressed: !vm.sender.https
+                                                        ? null
+                                                        : () async => await context.push(
+                                                            () => VerifyPage(
+                                                              fingerprint: CombinedFingerprint.load(context, vm.sender.fingerprint),
+                                                            ),
                                                           ),
-                                                        ),
-                                                  style: TextButton.styleFrom(
-                                                    foregroundColor: Theme.of(context).colorScheme.onSurface,
+                                                    style: TextButton.styleFrom(
+                                                      foregroundColor: Theme.of(context).colorScheme.onSurface,
+                                                    ),
+                                                    icon: const Icon(Icons.verified_user),
+                                                    label: Text(t.verifyPage.title),
                                                   ),
-                                                  icon: Icon(Icons.verified_user),
-                                                  label: Text(t.verifyPage.title),
-                                                ),
                                                 TextButton.icon(
                                                   style: TextButton.styleFrom(
                                                     foregroundColor: Theme.of(context).colorScheme.onSurface,

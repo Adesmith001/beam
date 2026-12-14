@@ -18,9 +18,19 @@ import Flutter
         binaryMessenger: engineBridge.applicationRegistrar.messenger()
     )
     channel.setMethodCallHandler { (call: FlutterMethodCall, result: @escaping FlutterResult) in
-        if call.method == "isReduceMotionEnabled" {
+        switch call.method {
+        case "isReduceMotionEnabled":
           result(UIAccessibility.isReduceMotionEnabled)
-        } else {
+        case "availableReceiveBytes":
+          guard let arguments = call.arguments as? [String: Any],
+                let path = arguments["path"] as? String else {
+            result(nil)
+            return
+          }
+          let url = URL(fileURLWithPath: path, isDirectory: true)
+          let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey])
+          result(values?.volumeAvailableCapacity)
+        default:
           result(FlutterMethodNotImplemented)
         }
     }

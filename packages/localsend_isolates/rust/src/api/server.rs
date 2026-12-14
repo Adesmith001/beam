@@ -783,7 +783,7 @@ fn resolve_upload_target(
     progress_tx: mpsc::Sender<u64>,
 ) -> anyhow::Result<FileUploadTarget> {
     match (path, file_descriptor) {
-        (Some(path), None) => Ok(FileUploadTarget::Path {
+        (Some(path), None) => Ok(FileUploadTarget::NewPath {
             path: path.into(),
             result_tx,
             progress_tx: Some(progress_tx),
