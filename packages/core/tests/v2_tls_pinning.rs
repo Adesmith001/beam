@@ -171,7 +171,7 @@ async fn start_tls_server_with_capabilities(
                         ));
                     }
                     ServerEventV2::FileUpload {
-                        file_id, target_tx, ..
+                        file_id, file, target_tx, ..
                     } => {
                         let received = received.clone();
                         let (binary_tx, mut binary_rx) = mpsc::channel(16);
@@ -185,8 +185,13 @@ async fn start_tls_server_with_capabilities(
                             while let Some(chunk) = binary_rx.recv().await {
                                 bytes.extend_from_slice(&chunk);
                             }
+                            let complete = bytes.len() as u64 == file.size;
                             received.lock().await.push((file_id, bytes));
-                            let _ = result_tx.send(Ok(()));
+                            let _ = result_tx.send(if complete {
+                                Ok(())
+                            } else {
+                                Err("Upload ended before all bytes arrived".to_owned())
+                            });
                         });
                     }
                     _ => {}
@@ -402,6 +407,36 @@ async fn beam_peer_never_downgrades_an_invalid_manifest() {
         .await;
     assert!(matches!(result, Err(ClientError::Other(_))));
     assert!(server.prepare_uploads.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn beam_session_retries_a_broken_upload_without_new_consent() {
+    let receiver = generate_identity();
+    let sender = generate_identity();
+    let server = start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
+    let client = client(&sender, Some(&receiver.fingerprint));
+    let mut file = file_dto("retry", 5);
+    file.sha256 = Some(localsend::crypto::hash::sha256_hex(b"hello"));
+    let response = client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+    let token = &response.files["retry"];
+    let (first, _) = upload_bytes(&client, server.port, &response.session_id, "retry", token, b"he").await;
+    assert!(first.is_err());
+    let (second, _) = upload_bytes(&client, server.port, &response.session_id, "retry", token, b"hello").await;
+    second.unwrap();
+    assert_eq!(server.received.lock().await.last().unwrap().1, b"hello");
 }
 
 /// Uploads `bytes` and returns how many bytes were actually read from the

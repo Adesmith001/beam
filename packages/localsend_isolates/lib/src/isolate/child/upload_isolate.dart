@@ -16,8 +16,8 @@ import 'package:typed_isolates/typed_isolates.dart';
 /// How many files of a [HttpUploadFilesTask] are uploaded in parallel.
 const _concurrency = 2;
 
-/// How often a single file is uploaded at most when the receiver keeps
-/// rejecting it with a checksum mismatch (HTTP 422).
+/// How often a single file is uploaded at most when the receiver rejects a
+/// checksum (HTTP 422) or a Beam receive fails before finalization (HTTP 500).
 /// Must not exceed MAX_UPLOAD_ATTEMPTS of the Rust server which stops
 /// accepting retries at some point.
 const _maxUploadAttempts = 3;
@@ -139,6 +139,15 @@ Future<void> setupHttpUploadIsolate(
       // content can be streamed to a different peer, and shared by all files
       // of the task so the connection is reused.
       final client = ref.read(httpProvider).pinnedTo(uploadTask.device.fingerprint);
+      var beamPeer = false;
+      if (uploadTask.device.https && uploadTask.device.ip != null) {
+        try {
+          beamPeer = await client.supportsBeamManifest(ip: uploadTask.device.ip!, port: uploadTask.device.port);
+        } catch (_) {
+          // Standard peers and a temporarily unavailable capability endpoint
+          // keep the existing LocalSend retry behavior.
+        }
+      }
 
       final cancelToken = createCancellationToken();
       ref.read(_cancelTokenProvider).putIfAbsent(task.id, () => cancelToken);
@@ -193,11 +202,13 @@ Future<void> setupHttpUploadIsolate(
                     );
                 break;
               } on RsHttpClientError_StatusCode catch (e) {
-                if (e.status != 422 || attempt >= _maxUploadAttempts) {
+                final retryable = e.status == 422 || (beamPeer && e.status == 500);
+                if (!retryable || attempt >= _maxUploadAttempts || !ref.read(_cancelTokenProvider).containsKey(task.id)) {
                   rethrow;
                 }
-                // The receiver discarded the file because its checksum did not
-                // match (e.g. the file changed while being read). Send it again.
+                // The receiver discarded the staged file. Beam also keeps the
+                // authenticated session open after a failed body read.
+                await Future<void>.delayed(Duration(milliseconds: 200 * attempt));
               }
             }
 

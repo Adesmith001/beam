@@ -730,11 +730,19 @@ async fn finalize_file(v2: &V2State, session_id: &str, file_id: &str, result: Sa
         if session.session_id != session_id {
             return;
         }
+        let enhanced = session.beam_sender_cert.is_some();
         if let Some(file) = session.files.get_mut(file_id) {
             if file.status == FileStatusV2::InProgress {
                 file.status = match result {
                     SaveResult::Success => FileStatusV2::Finished,
                     SaveResult::HashMismatch if file.attempts < MAX_UPLOAD_ATTEMPTS => {
+                        FileStatusV2::Pending
+                    }
+                    // Beam senders can retry after a broken connection using
+                    // the same authenticated session. The staged destination
+                    // is discarded on failure, so this starts from byte zero
+                    // until range checkpoints are available.
+                    SaveResult::Failed if enhanced && file.attempts < MAX_UPLOAD_ATTEMPTS => {
                         FileStatusV2::Pending
                     }
                     SaveResult::Failed | SaveResult::HashMismatch => FileStatusV2::Failed,
