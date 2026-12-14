@@ -1,0 +1,285 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/model/beam_file_index.dart';
+import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/pages/beam_file_browser_page.dart';
+
+enum _SearchScope { all, favorites, recents }
+
+enum _SearchAction { refresh, clear }
+
+class BeamFileSearchPage extends StatefulWidget {
+  final List<BeamFileIndexSource> sources;
+  final File historyFile;
+
+  const BeamFileSearchPage({required this.sources, required this.historyFile, super.key});
+
+  @override
+  State<BeamFileSearchPage> createState() => _BeamFileSearchPageState();
+}
+
+class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
+  late BeamFileIndex _index = BeamFileIndex(historyFile: widget.historyFile);
+  late final _sources = {for (final source in widget.sources) source.id: source};
+  late final AppLifecycleListener _lifecycle;
+  StreamSubscription<BeamFileIndexProgress>? _scan;
+  Timer? _debounce;
+  BeamFileIndexProgress? _progress;
+  BeamFileCategory? _category;
+  _SearchScope _scope = _SearchScope.all;
+  String _query = '';
+  bool _scanFailed = false;
+  bool _cleared = false;
+  bool _busy = false;
+  int _refreshGeneration = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        if (!_cleared) {
+          unawaited(_refresh());
+        }
+      },
+    );
+    _scan = _startScan();
+  }
+
+  StreamSubscription<BeamFileIndexProgress> _startScan() => _index
+      .refresh(widget.sources)
+      .listen(
+        (progress) {
+          if (mounted) {
+            setState(() => _progress = progress);
+          }
+        },
+        onError: (Object _) {
+          if (mounted) {
+            setState(() => _scanFailed = true);
+          }
+        },
+      );
+
+  Future<void> _refresh() async {
+    final generation = ++_refreshGeneration;
+    await _scan?.cancel();
+    if (!mounted || generation != _refreshGeneration) {
+      return;
+    }
+    setState(() {
+      _progress = null;
+      _scanFailed = false;
+      _cleared = false;
+    });
+    _scan = _startScan();
+  }
+
+  Future<void> _clear() async {
+    final generation = ++_refreshGeneration;
+    await _scan?.cancel();
+    if (mounted && generation == _refreshGeneration) {
+      setState(() {
+        _index = BeamFileIndex(historyFile: widget.historyFile);
+        _cleared = true;
+        _progress = null;
+        _scanFailed = false;
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    _debounce?.cancel();
+    unawaited(_scan?.cancel());
+    super.dispose();
+  }
+
+  void _setSearch(String query) {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 200), () => setState(() => _query = query));
+  }
+
+  String _scopeLabel(_SearchScope scope) => switch (scope) {
+    _SearchScope.all => t.beam.allFiles,
+    _SearchScope.favorites => t.beam.favorites,
+    _SearchScope.recents => t.beam.recents,
+  };
+
+  String _categoryLabel(BeamFileCategory category) => switch (category) {
+    BeamFileCategory.photos => t.beam.photos,
+    BeamFileCategory.videos => t.beam.videos,
+    BeamFileCategory.audio => t.beam.audio,
+    BeamFileCategory.documents => t.beam.documents,
+    BeamFileCategory.archives => t.beam.archives,
+    BeamFileCategory.folders => t.sendTab.picker.folder,
+    BeamFileCategory.other => t.beam.otherFiles,
+  };
+
+  Future<void> _toggleFavorite(BeamIndexedFile file) async {
+    try {
+      await _index.toggleFavorite(file);
+      if (mounted) {
+        setState(() {});
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.general.error)));
+      }
+    }
+  }
+
+  Future<void> _select(BeamIndexedFile file) async {
+    final source = _sources[file.sourceId]?.source;
+    if (source == null || _busy) {
+      return;
+    }
+    final navigator = Navigator.of(context);
+    setState(() => _busy = true);
+    try {
+      final selected = file.entry.isDirectory
+          ? await navigator.push<CrossFile>(
+              MaterialPageRoute(
+                builder: (_) => BeamFileBrowserPage(
+                  source: source,
+                  title: file.sourceLabel,
+                  initialFolders: [...file.folders, file.entry],
+                ),
+              ),
+            )
+          : await source.prepareSend(file.entry);
+      if (selected != null && mounted) {
+        if (!file.entry.isDirectory) {
+          try {
+            await _index.recordRecent(file);
+          } on FileSystemException {
+            // The file can still be sent when local history cannot be saved.
+          }
+        }
+        if (mounted && navigator.mounted) {
+          navigator.pop(selected);
+        }
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.beam.fileUnavailable)));
+        await _refresh();
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final results = _index.search(
+      _query,
+      category: _category,
+      within: switch (_scope) {
+        _SearchScope.all => null,
+        _SearchScope.favorites => _index.favorites,
+        _SearchScope.recents => _index.recents,
+      },
+    );
+    final scanning = !_cleared && !_scanFailed && _progress?.isComplete != true;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(t.beam.searchFiles),
+        actions: [
+          PopupMenuButton<_SearchAction>(
+            enabled: !_busy,
+            itemBuilder: (_) => [
+              PopupMenuItem(value: _SearchAction.refresh, child: Text(t.beam.refreshSearch)),
+              PopupMenuItem(value: _SearchAction.clear, child: Text(t.beam.clearCachedSearch)),
+            ],
+            onSelected: (action) async {
+              switch (action) {
+                case _SearchAction.refresh:
+                  await _refresh();
+                case _SearchAction.clear:
+                  await _clear();
+              }
+            },
+          ),
+        ],
+      ),
+      body: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: TextField(
+              onChanged: _setSearch,
+              decoration: InputDecoration(prefixIcon: const Icon(Icons.search), hintText: t.beam.searchHint),
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                for (final scope in _SearchScope.values)
+                  ChoiceChip(label: Text(_scopeLabel(scope)), selected: scope == _scope, onSelected: (_) => setState(() => _scope = scope)),
+              ],
+            ),
+          ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Wrap(
+              spacing: 8,
+              children: [
+                for (final category in BeamFileCategory.values)
+                  FilterChip(
+                    label: Text(_categoryLabel(category)),
+                    selected: category == _category,
+                    onSelected: (selected) => setState(() => _category = selected ? category : null),
+                  ),
+              ],
+            ),
+          ),
+          if (scanning) const LinearProgressIndicator(),
+          if (_scanFailed || _progress?.unavailableSources.isNotEmpty == true)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(t.beam.unavailableSources),
+            ),
+          if (_progress?.isLimited == true)
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(t.beam.indexLimit),
+            ),
+          Expanded(
+            child: results.isEmpty
+                ? (scanning ? const SizedBox() : Center(child: Text(t.beam.noMatchingFiles)))
+                : ListView.builder(
+                    itemCount: results.length,
+                    itemBuilder: (context, index) {
+                      final file = results[index];
+                      final favorite = _index.isFavorite(file);
+                      return ListTile(
+                        leading: Icon(file.entry.isDirectory ? Icons.folder_outlined : Icons.insert_drive_file_outlined),
+                        title: Text(file.entry.name),
+                        subtitle: Text([file.sourceLabel, ...file.folders.map((folder) => folder.name)].join(' / ')),
+                        onTap: _busy ? null : () async => _select(file),
+                        trailing: IconButton(
+                          tooltip: favorite ? t.beam.removeFromFavorites : t.beam.addToFavorites,
+                          icon: Icon(favorite ? Icons.star : Icons.star_border),
+                          onPressed: () async => _toggleFavorite(file),
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}

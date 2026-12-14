@@ -164,6 +164,105 @@ class Translations$beam$en {
 
   /// en: 'The system Photos picker requires iOS 14 or later.'
   String get photoPickerVersion => 'The system Photos picker requires iOS 14 or later.';
+
+  /// en: 'Search files'
+  String get searchFiles => 'Search files';
+
+  /// en: 'Name, extension, or folder'
+  String get searchHint => 'Name, extension, or folder';
+
+  /// en: 'All files'
+  String get allFiles => 'All files';
+
+  /// en: 'Favorites'
+  String get favorites => 'Favorites';
+
+  /// en: 'Recents'
+  String get recents => 'Recents';
+
+  /// en: 'Documents'
+  String get documents => 'Documents';
+
+  /// en: 'Archives'
+  String get archives => 'Archives';
+
+  /// en: 'Other files'
+  String get otherFiles => 'Other files';
+
+  /// en: 'No matching files.'
+  String get noMatchingFiles => 'No matching files.';
+
+  /// en: 'Some locations could not be read.'
+  String get unavailableSources => 'Some locations could not be read.';
+
+  /// en: 'Search is limited to the files indexed so far.'
+  String get indexLimit => 'Search is limited to the files indexed so far.';
+
+  /// en: 'Refresh search'
+  String get refreshSearch => 'Refresh search';
+
+  /// en: 'Clear search cache'
+  String get clearCachedSearch => 'Clear search cache';
+
+  /// en: 'Add to favorites'
+  String get addToFavorites => 'Add to favorites';
+
+  /// en: 'Remove from favorites'
+  String get removeFromFavorites => 'Remove from favorites';
+
+  /// en: 'List view'
+  String get layoutList => 'List view';
+
+  /// en: 'Grid view'
+  String get layoutGrid => 'Grid view';
+
+  /// en: 'Gallery view'
+  String get layoutGallery => 'Gallery view';
+
+  /// en: 'Sort by name'
+  String get sortName => 'Sort by name';
+
+  /// en: 'Sort by size'
+  String get sortSize => 'Sort by size';
+
+  /// en: 'Sort by date modified'
+  String get sortModified => 'Sort by date modified';
+
+  /// en: 'Sort by type'
+  String get sortType => 'Sort by type';
+
+  /// en: 'Descending order'
+  String get sortDescending => 'Descending order';
+
+  /// en: 'File options'
+  String get fileOptions => 'File options';
+
+  /// en: 'File details'
+  String get fileDetails => 'File details';
+
+  /// en: 'New folder'
+  String get createFolder => 'New folder';
+
+  /// en: 'Folder name'
+  String get folderName => 'Folder name';
+
+  /// en: 'Name'
+  String get fileName => 'Name';
+
+  /// en: 'Rename'
+  String get rename => 'Rename';
+
+  /// en: 'Move'
+  String get move => 'Move';
+
+  /// en: 'Choose a destination'
+  String get chooseDestination => 'Choose a destination';
+
+  /// en: 'Delete “{name}” from Beam files?'
+  String confirmDelete({required Object name}) => 'Delete “${name}” from Beam files?';
+
+  /// en: 'Could not complete the file action. Check that the item is still available and the name is free.'
+  String get operationFailed => 'Could not complete the file action. Check that the item is still available and the name is free.';
 }
 
 // Path: general

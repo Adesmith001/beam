@@ -30,6 +30,30 @@ Future<AndroidBeamMediaAccess> _mediaAccess(String method, AndroidBeamMediaKind 
 
 BeamFileSource androidBeamMedia(AndroidBeamMediaKind kind) => _AndroidBeamFileSource(mediaKind: kind);
 
+Future<Uint8List?> loadAndroidBeamThumbnail(BeamFileSource source, BeamFileEntry entry) async {
+  final kind = source is _AndroidBeamFileSource ? source.mediaKind : null;
+  if (kind == null || kind == AndroidBeamMediaKind.audio || entry.isDirectory || !entry.isAvailable) {
+    return null;
+  }
+  final collection = kind == AndroidBeamMediaKind.photos ? 'images' : 'video';
+  final uri = Uri.tryParse(entry.id);
+  final segments = uri?.pathSegments;
+  if (uri?.scheme != 'content' ||
+      uri?.authority != 'media' ||
+      segments == null ||
+      segments.length != 4 ||
+      segments[1] != collection ||
+      segments[2] != 'media' ||
+      int.tryParse(segments[3]) == null) {
+    return null;
+  }
+  try {
+    return await _channel.invokeMethod<Uint8List>('loadBeamMediaThumbnail', {'kind': kind.name, 'uri': entry.id});
+  } on PlatformException {
+    return null;
+  }
+}
+
 Future<void> openAndroidBeamMediaSettings() => _channel.invokeMethod<void>('openBeamMediaSettings');
 
 Future<List<CrossFile>> pickAndroidBeamVisualMedia() async {
