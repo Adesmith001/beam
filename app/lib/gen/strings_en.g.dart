@@ -116,6 +116,36 @@ class Translations$beam$en {
 
   /// en: 'Try again'
   String get retry => 'Try again';
+
+  /// en: 'Connected folders'
+  String get connectedFolders => 'Connected folders';
+
+  /// en: 'Connect a folder'
+  String get connectFolder => 'Connect a folder';
+
+  /// en: 'Reconnect this folder'
+  String get reconnectFolder => 'Reconnect this folder';
+
+  /// en: 'Connect a folder to browse it here.'
+  String get noConnectedFolders => 'Connect a folder to browse it here.';
+
+  /// en: 'Photos'
+  String get photos => 'Photos';
+
+  /// en: 'Videos'
+  String get videos => 'Videos';
+
+  /// en: 'Audio'
+  String get audio => 'Audio';
+
+  /// en: 'Choose photos and videos'
+  String get choosePhotosAndVideos => 'Choose photos and videos';
+
+  /// en: 'Allow media access to browse your library. You can still choose individual files.'
+  String get mediaAccessDenied => 'Allow media access to browse your library. You can still choose individual files.';
+
+  /// en: 'Only the items you’ve allowed appear here.'
+  String get limitedMediaAccess => 'Only the items you’ve allowed appear here.';
 }
 
 // Path: general

@@ -17,13 +17,15 @@ class FastDocumentFile(
     private val mime: String,
     val uri: Uri,
     val name: String,
-    val size: Long,
+    val knownSize: Long?,
     val lastModified: Long?,
+    val isVirtual: Boolean = false,
 ) {
+    val size: Long get() = knownSize ?: 0L
     val isDirectory: Boolean = mime == MIME_TYPE_DIR
     val isFile: Boolean = !isDirectory && mime.isNotBlank()
 
-    fun listFiles(): List<FastDocumentFile> {
+    fun listFiles(throwOnError: Boolean = false): List<FastDocumentFile> {
         val resolver: ContentResolver = context.contentResolver
         val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(
             uri,
@@ -42,6 +44,7 @@ class FastDocumentFile(
                     DocumentsContract.Document.COLUMN_DISPLAY_NAME,
                     DocumentsContract.Document.COLUMN_SIZE,
                     DocumentsContract.Document.COLUMN_LAST_MODIFIED,
+                    DocumentsContract.Document.COLUMN_FLAGS,
                 ),
                 null,
                 null,
@@ -51,18 +54,20 @@ class FastDocumentFile(
                 results.add(
                     FastDocumentFile(
                         context = context,
-                        mime = cursor.getString(0),
+                        mime = cursor.getString(0).orEmpty(),
                         uri = DocumentsContract.buildDocumentUriUsingTree(
                             uri,
                             cursor.getString(1)
                         ),
-                        name = cursor.getString(2),
-                        size = cursor.getLong(3),
-                        lastModified = readLastModified(cursor, 4)
+                        name = cursor.getString(2).orEmpty(),
+                        knownSize = readSize(cursor, 3),
+                        lastModified = readLastModified(cursor, 4),
+                        isVirtual = cursor.getInt(5) and DocumentsContract.Document.FLAG_VIRTUAL_DOCUMENT != 0,
                     )
                 )
             }
         } catch (e: Exception) {
+            if (throwOnError) throw e
             Log.w(TAG, "Error: $e")
         } finally {
             try {
@@ -74,6 +79,9 @@ class FastDocumentFile(
 
     companion object {
         const val TAG = "FastDocumentFile"
+
+        private fun readSize(cursor: Cursor, columnIndex: Int): Long? =
+            if (cursor.isNull(columnIndex)) null else cursor.getLong(columnIndex).takeIf { it >= 0L }
 
         /**
          * Treats null, 0 (File.lastModified() errors) and negative sentinels as unknown.
@@ -105,12 +113,12 @@ class FastDocumentFile(
                     documentId,
                 ),
                 name = "",
-                size = 0,
+                knownSize = null,
                 lastModified = null,
             )
         }
 
-        fun fromDocumentUri(context: Context, documentUri: Uri): FastDocumentFile? {
+        fun fromDocumentUri(context: Context, documentUri: Uri, throwOnError: Boolean = false): FastDocumentFile? {
             var cursor: Cursor? = null
             try {
                 cursor = context.contentResolver.query(
@@ -129,16 +137,17 @@ class FastDocumentFile(
                 return if (cursor != null && cursor.moveToFirst()) {
                     FastDocumentFile(
                         context = context,
-                        mime = cursor.getString(0),
+                        mime = cursor.getString(0).orEmpty(),
                         uri = documentUri,
-                        name = cursor.getString(1),
-                        size = cursor.getLong(2),
+                        name = cursor.getString(1).orEmpty(),
+                        knownSize = readSize(cursor, 2),
                         lastModified = readLastModified(cursor, 3),
                     )
                 } else {
                     null
                 }
             } catch (e: Exception) {
+                if (throwOnError) throw e
                 Log.w(TAG, "Error: $e")
                 return null
             } finally {

@@ -6,12 +6,14 @@ import 'package:localsend_app/pages/beam_file_browser_page.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 
 class _OpaqueSource implements BeamFileSource {
+  bool folderAvailable = true;
+
   static const folder = BeamFileEntry(id: 'directory:123', name: 'Project', isDirectory: true);
   static const file = BeamFileEntry(id: 'file:456', name: 'Notes.txt', isDirectory: false, size: 3);
 
   @override
   Future<List<BeamFileEntry>> list({String? directoryId}) async => switch (directoryId) {
-    null => [folder],
+    null => [if (folderAvailable) folder else const BeamFileEntry(id: 'directory:123', name: 'Project', isDirectory: true, isAvailable: false)],
     'directory:123' => [file],
     _ => throw StateError('Unknown directory'),
   };
@@ -66,5 +68,31 @@ void main() {
     expect(find.text('Browse'), findsOneWidget);
     expect(selection?.name, 'Notes.txt');
     expect(selection?.path, 'content://provider/documents/456');
+  });
+
+  testWidgets('a revoked folder can be reconnected and opened', (tester) async {
+    final source = _OpaqueSource()..folderAvailable = false;
+    String? reconnected;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: BeamFileBrowserPage(
+          source: source,
+          onAuthorizeFolder: (folder) async {
+            reconnected = folder?.id;
+            source.folderAvailable = true;
+            return true;
+          },
+        ),
+      ),
+    );
+
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Project'));
+    await tester.pumpAndSettle();
+    expect(reconnected, 'directory:123');
+
+    await tester.tap(find.text('Project'));
+    await tester.pumpAndSettle();
+    expect(find.text('Notes.txt'), findsOneWidget);
   });
 }

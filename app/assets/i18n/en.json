@@ -11,7 +11,17 @@
     "emptyFolder": "This folder is empty.",
     "folderUnavailable": "Could not open this folder.",
     "fileUnavailable": "This file is no longer available.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "connectedFolders": "Connected folders",
+    "connectFolder": "Connect a folder",
+    "reconnectFolder": "Reconnect this folder",
+    "noConnectedFolders": "Connect a folder to browse it here.",
+    "photos": "Photos",
+    "videos": "Videos",
+    "audio": "Audio",
+    "choosePhotosAndVideos": "Choose photos and videos",
+    "mediaAccessDenied": "Allow media access to browse your library. You can still choose individual files.",
+    "limitedMediaAccess": "Only the items you’ve allowed appear here."
   },
   "general": {
     "accept": "Accept",
