@@ -4,7 +4,7 @@ Use the [source build instructions](README.md#build-from-source) to set up the F
 
 ## Development workflow
 
-Push each completed Beam change to `development`. Open a pull request from `development` into `main` and use a merge commit once **Beam CI** passes on that pull request.
+Push each completed Beam chunk to `development`. Merge batches of five chunks into `main` through a pull request. Use a merge commit after **Beam CI** passes on the batch's latest commit.
 
 Run the Flutter checks from `app/`.
 

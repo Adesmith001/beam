@@ -101,6 +101,21 @@ class Translations$beam$en {
 
   /// en: 'Could not save your device name. Try again.'
   String get saveDeviceNameError => 'Could not save your device name. Try again.';
+
+  /// en: 'Beam files'
+  String get appFiles => 'Beam files';
+
+  /// en: 'This folder is empty.'
+  String get emptyFolder => 'This folder is empty.';
+
+  /// en: 'Could not open this folder.'
+  String get folderUnavailable => 'Could not open this folder.';
+
+  /// en: 'This file is no longer available.'
+  String get fileUnavailable => 'This file is no longer available.';
+
+  /// en: 'Try again'
+  String get retry => 'Try again';
 }
 
 // Path: general

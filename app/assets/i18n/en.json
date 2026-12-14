@@ -6,7 +6,12 @@
     "onboardingTitle": "Set up Beam",
     "onboardingDescription": "Beam uses your local network to find nearby devices and send files.",
     "deviceName": "Device name",
-    "saveDeviceNameError": "Could not save your device name. Try again."
+    "saveDeviceNameError": "Could not save your device name. Try again.",
+    "appFiles": "Beam files",
+    "emptyFolder": "This folder is empty.",
+    "folderUnavailable": "Could not open this folder.",
+    "fileUnavailable": "This file is no longer available.",
+    "retry": "Try again"
   },
   "general": {
     "accept": "Accept",

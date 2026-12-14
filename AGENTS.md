@@ -3,7 +3,7 @@
 ## Beam development workflow
 
 - Commit and push each completed Beam chunk to `origin/development`.
-- Use a pull request from `development` into `main`. Merge with a merge commit after the required `Beam CI` check succeeds for the current pull request.
+- Open a pull request from `development` into `main` for each batch of five chunks. Merge with a merge commit after the required `Beam CI` check succeeds on the batch's latest commit. Merge a smaller final batch at the end of the roadmap.
 - Use the LocalSend contribution guidance below for changes intended for the upstream project.
 
 LocalSend disallows AI generated contributions unless:
