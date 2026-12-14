@@ -1,11 +1,10 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/receive_history_page.dart';
 import 'package:localsend_app/pages/selected_files_page.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/native/file_picker.dart';
+import 'package:localsend_app/widget/beam_glass_panel.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -41,34 +40,23 @@ class FilesTab extends StatelessWidget {
             style: theme.textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 20),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(24),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 14, sigmaY: 14),
-              child: Material(
-                color: colors.surface.withValues(alpha: 0.7),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(24),
-                  side: BorderSide(color: colors.outlineVariant),
+          BeamGlassPanel(
+            child: Column(
+              children: [
+                for (final source in sources)
+                  ListTile(
+                    leading: Icon(source.icon, color: colors.primary),
+                    title: Text(source.label),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async => ref.global.dispatchAsync(PickFileAction(option: source, context: context)),
+                  ),
+                ListTile(
+                  leading: Icon(Icons.history, color: colors.primary),
+                  title: Text(t.receiveHistoryPage.title),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async => context.push(() => const ReceiveHistoryPage()),
                 ),
-                child: Column(
-                  children: [
-                    for (final source in sources)
-                      ListTile(
-                        leading: Icon(source.icon, color: colors.primary),
-                        title: Text(source.label),
-                        trailing: const Icon(Icons.chevron_right),
-                        onTap: () async => ref.global.dispatchAsync(PickFileAction(option: source, context: context)),
-                      ),
-                    ListTile(
-                      leading: Icon(Icons.history, color: colors.primary),
-                      title: Text(t.receiveHistoryPage.title),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () async => context.push(() => const ReceiveHistoryPage()),
-                    ),
-                  ],
-                ),
-              ),
+              ],
             ),
           ),
           if (files.isNotEmpty) ...[

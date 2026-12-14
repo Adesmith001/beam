@@ -1,5 +1,13 @@
 {
   "appName": "LocalSend",
+  "beam": {
+    "nearby": "Nearby",
+    "transfers": "Transfers",
+    "onboardingTitle": "Set up Beam",
+    "onboardingDescription": "Beam uses your local network to find nearby devices and send files.",
+    "deviceName": "Device name",
+    "saveDeviceNameError": "Could not save your device name. Try again."
+  },
   "general": {
     "accept": "Accept",
     "accepted": "Accepted",

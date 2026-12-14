@@ -46,6 +46,7 @@ class Translations with BaseTranslations<AppLocale, Translations> {
   /// en: 'LocalSend'
   String get appName => 'LocalSend';
 
+  late final Translations$beam$en beam = Translations$beam$en.internal(_root);
   late final Translations$general$en general = Translations$general$en.internal(_root);
   late final Translations$receiveTab$en receiveTab = Translations$receiveTab$en.internal(_root);
   late final Translations$sendTab$en sendTab = Translations$sendTab$en.internal(_root);
@@ -73,6 +74,33 @@ class Translations with BaseTranslations<AppLocale, Translations> {
   late final Translations$tray$en tray = Translations$tray$en.internal(_root);
   late final Translations$web$en web = Translations$web$en.internal(_root);
   late final Translations$assetPicker$en assetPicker = Translations$assetPicker$en.internal(_root);
+}
+
+// Path: beam
+class Translations$beam$en {
+  Translations$beam$en.internal(this._root);
+
+  final Translations _root; // ignore: unused_field
+
+  // Translations
+
+  /// en: 'Nearby'
+  String get nearby => 'Nearby';
+
+  /// en: 'Transfers'
+  String get transfers => 'Transfers';
+
+  /// en: 'Set up Beam'
+  String get onboardingTitle => 'Set up Beam';
+
+  /// en: 'Beam uses your local network to find nearby devices and send files.'
+  String get onboardingDescription => 'Beam uses your local network to find nearby devices and send files.';
+
+  /// en: 'Device name'
+  String get deviceName => 'Device name';
+
+  /// en: 'Could not save your device name. Try again.'
+  String get saveDeviceNameError => 'Could not save your device name. Try again.';
 }
 
 // Path: general

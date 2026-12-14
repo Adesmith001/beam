@@ -5,9 +5,11 @@ import 'package:localsend_app/config/init_error.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/persistence/color_mode.dart';
+import 'package:localsend_app/pages/beam_onboarding_page.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
+import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
@@ -66,6 +68,9 @@ class LocalSendApp extends StatelessWidget {
           onChangedState: (AppLifecycleState state) {
             switch (state) {
               case AppLifecycleState.resumed:
+                if (isBeamMobile && !ref.read(persistenceProvider).isBeamOnboardingComplete) {
+                  break;
+                }
                 ref.redux(localIpProvider).dispatch(InitLocalIpAction());
                 if (checkPlatform([TargetPlatform.iOS, TargetPlatform.android])) {
                   // The OS may have invalidated the sockets of the suspended app without any error ever reaching the accept loop.
@@ -99,15 +104,43 @@ class LocalSendApp extends StatelessWidget {
               builder: (context, child) => WindowBrightnessWatcher(child: TvTextFieldShortcuts(child: child!)),
               navigatorKey: context.read(navigationProvider).key,
               home: RouterinoHome(
-                builder: () => HomePage(
-                  initialTab: isBeamMobile ? HomeTab.files : HomeTab.receive,
-                  appStart: true,
-                ),
+                builder: () => isBeamMobile ? const _BeamMobileHome() : const HomePage(initialTab: HomeTab.receive, appStart: true),
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+class _BeamMobileHome extends StatefulWidget {
+  const _BeamMobileHome();
+
+  @override
+  State<_BeamMobileHome> createState() => _BeamMobileHomeState();
+}
+
+class _BeamMobileHomeState extends State<_BeamMobileHome> {
+  @override
+  Widget build(BuildContext context) {
+    final ref = context.ref;
+    final persistence = ref.read(persistenceProvider);
+    if (persistence.isBeamOnboardingComplete) {
+      return const HomePage(initialTab: HomeTab.files, appStart: true);
+    }
+
+    return BeamOnboardingPage(
+      initialAlias: ref.read(settingsProvider).alias,
+      onContinue: (alias) async {
+        if (alias != ref.read(settingsProvider).alias) {
+          await ref.notifier(settingsProvider).setAlias(alias);
+        }
+        await persistence.completeBeamOnboarding();
+        if (mounted) {
+          setState(() {});
+        }
+      },
     );
   }
 }
