@@ -31,7 +31,7 @@ class FilesTab extends StatelessWidget {
   const FilesTab({required this.onChooseDevice, super.key});
 
   Future<void> _addFiles(BuildContext context, List<CrossFile> files) async {
-    if (files.isNotEmpty) {
+    if (context.mounted && files.isNotEmpty) {
       await context.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: files, converter: Future.value));
     }
   }
@@ -86,7 +86,7 @@ class FilesTab extends StatelessWidget {
       if (!context.mounted) {
         return;
       }
-      await _showBrowser(context, BeamFileBrowserPage(source: source));
+      await _showBrowser(context, BeamFileBrowserPage(source: source, onAddFiles: (files) => _addFiles(context, files)));
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.beam.folderUnavailable)));
@@ -98,6 +98,7 @@ class FilesTab extends StatelessWidget {
     return _showBrowser(
       context,
       BeamFileBrowserPage(
+        onAddFiles: (files) => _addFiles(context, files),
         title: t.beam.connectedFolders,
         source: androidBeamDocuments,
         onAuthorizeFolder: (_) async => await pickAndroidBeamFolder() != null,
@@ -154,6 +155,7 @@ class FilesTab extends StatelessWidget {
       await _showBrowser(
         context,
         BeamFileBrowserPage(
+          onAddFiles: (files) => _addFiles(context, files),
           title: choice.label,
           source: androidBeamMedia(kind),
           notice: access == AndroidBeamMediaAccess.partial ? t.beam.limitedMediaAccess : null,
@@ -181,6 +183,7 @@ class FilesTab extends StatelessWidget {
     return _showBrowser(
       context,
       BeamFileBrowserPage(
+        onAddFiles: (files) => _addFiles(context, files),
         title: t.beam.connectedFolders,
         source: iosBeamDocuments,
         onAuthorizeFolder: (folder) async => await pickIosBeamFolder(replacingId: folder?.id) != null,
@@ -233,6 +236,7 @@ class FilesTab extends StatelessWidget {
             await _showBrowser(
               context,
               BeamFileBrowserPage(
+                onAddFiles: (files) => _addFiles(context, files),
                 title: t.beam.photos,
                 source: source,
                 notice: source.isLimited ? t.beam.limitedMediaAccess : null,

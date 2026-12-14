@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/beam_file_operations.dart';
 import 'package:localsend_app/model/beam_file_source.dart';
+import 'package:localsend_app/model/beam_folder_selection.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/util/native/open_file.dart';
 import 'package:localsend_app/widget/beam_file_thumbnail.dart';
@@ -15,10 +16,11 @@ enum _Layout { list, grid, gallery }
 
 enum _Sort { name, size, modified, type }
 
-enum _EntryAction { details, open, rename, copy, move, delete }
+enum _EntryAction { details, open, rename, copy, move, delete, addFolder }
 
 class BeamFileBrowserPage extends StatefulWidget {
   final BeamFileSource source;
+  final Future<void> Function(List<CrossFile>)? onAddFiles;
   final String? title;
   final String? notice;
   final List<BeamFileEntry> initialFolders;
@@ -28,6 +30,7 @@ class BeamFileBrowserPage extends StatefulWidget {
 
   const BeamFileBrowserPage({
     required this.source,
+    this.onAddFiles,
     this.title,
     this.notice,
     this.initialFolders = const [],
@@ -45,6 +48,8 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
   late final _folders = [...widget.initialFolders];
   late Future<List<BeamFileEntry>> _entries = widget.source.list(directoryId: _folders.lastOrNull?.id);
   bool _busy = false;
+  bool _selecting = false;
+  final _selected = <String, BeamFileEntry>{};
   _Layout _layout = _Layout.list;
   _Sort _sort = _Sort.name;
   bool _descending = false;
@@ -173,6 +178,8 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
   Future<void> _doEntryAction(BeamFileEntry entry, _EntryAction action) async {
     final operations = _operations;
     switch (action) {
+      case _EntryAction.addFolder:
+        await _addBatch([entry]);
       case _EntryAction.details:
         await _showDetails(entry);
       case _EntryAction.open:
@@ -208,6 +215,36 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
         if (confirmed == true && operations != null && mounted) {
           await _runOperation(() => operations.delete(entry));
         }
+    }
+  }
+
+  Future<void> _addBatch(Iterable<BeamFileEntry> entries) async {
+    final add = widget.onAddFiles;
+    if (add == null || _busy) return;
+    setState(() => _busy = true);
+    try {
+      final files = <CrossFile>[];
+      for (final entry in entries) {
+        if (entry.isDirectory) {
+          files.addAll(await prepareBeamFolder(widget.source, entry));
+        } else {
+          files.add(await widget.source.prepareSend(entry));
+        }
+      }
+      if (!mounted) return;
+      await add(files);
+      if (mounted) {
+        setState(() {
+          _selected.clear();
+          _selecting = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.beam.folderSelectionFailed)));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -295,6 +332,7 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
       enabled: !_busy && entry.isAvailable,
       onSelected: (action) async => _doEntryAction(entry, action),
       itemBuilder: (_) => [
+        if (entry.isDirectory && widget.onAddFiles != null) PopupMenuItem(value: _EntryAction.addFolder, child: Text(t.beam.addFolder)),
         PopupMenuItem(value: _EntryAction.details, child: Text(t.beam.fileDetails)),
         if (!entry.isDirectory) PopupMenuItem(value: _EntryAction.open, child: Text(t.general.open)),
         if (_operations != null) ...[
@@ -314,6 +352,11 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
     if (!entry.isAvailable) {
       return entry.isDirectory && widget.onAuthorizeFolder != null ? () => _authorizeFolder(entry) : null;
     }
+    if (_selecting) {
+      return () => setState(() {
+        if (_selected.remove(entry.id) == null) _selected[entry.id] = entry;
+      });
+    }
     return entry.isDirectory ? () => _openFolder(entry) : () async => _select(entry);
   }
 
@@ -332,6 +375,17 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
           leading: folder == null ? null : BackButton(onPressed: _goUp),
           title: Text(folder?.name ?? widget.title ?? t.beam.appFiles),
           actions: [
+            if (widget.onAddFiles != null)
+              IconButton(
+                tooltip: _selecting ? t.general.cancel : t.beam.selectMultiple,
+                icon: Icon(_selecting ? Icons.close : Icons.checklist),
+                onPressed: _busy
+                    ? null
+                    : () => setState(() {
+                        _selecting = !_selecting;
+                        _selected.clear();
+                      }),
+              ),
             if (_operations != null)
               IconButton(tooltip: t.beam.createFolder, onPressed: _busy ? null : _createFolder, icon: const Icon(Icons.create_new_folder_outlined)),
             if (widget.onAuthorizeFolder != null)
@@ -383,6 +437,13 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
                 ),
               ),
             Expanded(child: _buildEntries(folder)),
+            if (_selecting)
+              SafeArea(
+                child: FilledButton(
+                  onPressed: _busy || _selected.isEmpty ? null : () => _addBatch(_selected.values.toList()),
+                  child: Text(t.beam.addSelected(count: _selected.length)),
+                ),
+              ),
           ],
         ),
       ),
@@ -425,6 +486,7 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
             itemBuilder: (context, index) {
               final entry = entries[index];
               return Card(
+                color: _selected.containsKey(entry.id) ? Theme.of(context).colorScheme.secondaryContainer : null,
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: _activate(entry),
@@ -458,6 +520,7 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
             final entry = entries[index];
             final canReconnect = !entry.isAvailable && entry.isDirectory && canAuthorize;
             return ListTile(
+              selected: _selected.containsKey(entry.id),
               enabled: !_busy && (entry.isAvailable || canReconnect),
               leading: Icon(beamFileIcon(entry)),
               title: Text(entry.name),

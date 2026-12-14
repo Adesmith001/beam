@@ -57,6 +57,7 @@ import 'package:refena_flutter/addons.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 import 'package:share_handler/share_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:window_manager/window_manager.dart';
 
 final _logger = Logger('Init');
@@ -156,9 +157,13 @@ Future<RefenaContainer> preInit(List<String> args) async {
   setDefaultRouteTransition();
 
   final container = RefenaContainer(
-    observers: kDebugMode ? [CustomRefenaObserver()] : [],
+    observers: [
+      if (kDebugMode) CustomRefenaObserver(),
+      if (checkPlatformCanReceiveShareIntent()) SelectionPersistenceObserver(),
+    ],
     overrides: [
       persistenceProvider.overrideWithValue(persistenceService),
+      if (checkPlatformCanReceiveShareIntent()) selectionPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
       deviceRawInfoProvider.overrideWithValue(await getDeviceInfo()),
       appArgumentsProvider.overrideWithValue(args),
       tvProvider.overrideWithValue(await checkIfTv()),
@@ -287,12 +292,12 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
       final initialSharedPayload = await shareHandler.getInitialSharedMedia();
       if (initialSharedPayload != null) {
         hasInitialShare = true;
-        // ignore: unawaited_futures
-        ref.global.dispatchAsync(
-          _HandleShareIntentAction(
-            payload: initialSharedPayload,
-          ),
-        );
+        try {
+          await ref.global.dispatchAsync(_HandleShareIntentAction(payload: initialSharedPayload));
+          await shareHandler.resetInitialSharedMedia();
+        } catch (error) {
+          _logger.warning('Could not import the initial share', error);
+        }
       }
     }
 
@@ -312,7 +317,10 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     }
   }
 
-  if (appStart && !hasInitialShare && (checkPlatformWithGallery() || checkPlatformCanReceiveShareIntent())) {
+  if (appStart &&
+      !hasInitialShare &&
+      ref.read(selectedSendingFilesProvider).isEmpty &&
+      (checkPlatformWithGallery() || checkPlatformCanReceiveShareIntent())) {
     // Clear cache on every app start.
     // If we received a share intent, then don't clear it, otherwise the shared file will be lost.
     ref.global.dispatchAsync(ClearCacheAction()); // ignore: unawaited_futures

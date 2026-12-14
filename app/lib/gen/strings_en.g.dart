@@ -263,6 +263,18 @@ class Translations$beam$en {
 
   /// en: 'Could not complete the file action. Check that the item is still available and the name is free.'
   String get operationFailed => 'Could not complete the file action. Check that the item is still available and the name is free.';
+
+  /// en: 'Select multiple'
+  String get selectMultiple => 'Select multiple';
+
+  /// en: 'Add selected ({count})'
+  String addSelected({required Object count}) => 'Add selected (${count})';
+
+  /// en: 'Add folder to selection'
+  String get addFolder => 'Add folder to selection';
+
+  /// en: 'Could not add this selection. Check for unavailable files, conflicting names, or empty folders.'
+  String get folderSelectionFailed => 'Could not add this selection. Check for unavailable files, conflicting names, or empty folders.';
 }
 
 // Path: general

@@ -60,7 +60,11 @@
     "move": "Move",
     "chooseDestination": "Choose a destination",
     "confirmDelete": "Delete “{name}” from Beam files?",
-    "operationFailed": "Could not complete the file action. Check that the item is still available and the name is free."
+    "operationFailed": "Could not complete the file action. Check that the item is still available and the name is free.",
+    "selectMultiple": "Select multiple",
+    "addSelected": "Add selected ({count})",
+    "addFolder": "Add folder to selection",
+    "folderSelectionFailed": "Could not add this selection. Check for unavailable files, conflicting names, or empty folders."
   },
   "general": {
     "accept": "Accept",

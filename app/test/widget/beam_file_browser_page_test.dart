@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/beam_file_source.dart';
+import 'package:localsend_app/model/beam_folder_selection.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/beam_file_browser_page.dart';
 import 'package:localsend_isolates/model/file_type.dart';
@@ -39,6 +40,14 @@ class _OpaqueSource implements BeamFileSource {
 }
 
 void main() {
+  test('preparing a folder preserves the relative name and provider URI', () async {
+    final source = _OpaqueSource();
+    final folder = (await source.list()).single;
+    final file = (await prepareBeamFolder(source, folder)).single;
+    expect(file.name, 'Project/Notes.txt');
+    expect(file.path, 'content://provider/documents/456');
+  });
+
   testWidgets('selects a file inside an opaque provider folder', (tester) async {
     CrossFile? selection;
     await tester.pumpWidget(
