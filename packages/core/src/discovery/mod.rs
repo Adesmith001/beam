@@ -1,3 +1,4 @@
+mod mdns;
 mod store;
 
 pub use store::{
@@ -255,6 +256,7 @@ pub struct DiscoveryHandle {
     /// The multicast side, or the reason it could not be started; discovery
     /// keeps working without it, see [`DiscoveryHandle::multicast_error`].
     multicast: Result<MulticastHandle, anyhow::Error>,
+    mdns: Option<mdns::MdnsDiscovery>,
     state: Arc<DiscoveryState>,
 }
 
@@ -270,6 +272,10 @@ impl DiscoveryHandle {
     /// few seconds, or immediately once discovery has been stopped or
     /// multicast is unavailable.
     pub async fn announce(&self) {
+        if let Some(mdns) = &self.mdns {
+            mdns.set_visible(self.state.answering.load(Ordering::Relaxed));
+            mdns.refresh();
+        }
         if let Ok(multicast) = &self.multicast {
             multicast.announce().await;
         }
@@ -427,6 +433,9 @@ impl DiscoveryHandle {
     /// would advertise an HTTP port that nobody listens on.
     pub fn set_answer_announcements(&self, answer: bool) {
         self.state.answering.store(answer, Ordering::Relaxed);
+        if let Some(mdns) = &self.mdns {
+            mdns.set_visible(answer);
+        }
     }
 
     /// Puts a device that reached this device's HTTP server into the store,
@@ -552,6 +561,8 @@ impl Drop for ScanGuard<'_> {
 /// at all, discovery runs without multicast.
 pub async fn start(config: DiscoveryConfig, stop_rx: oneshot::Receiver<()>) -> DiscoveryHandle {
     let (multicast_tx, mut multicast_rx) = mpsc::channel(MULTICAST_CHANNEL_SIZE);
+    let (multicast_stop_tx, multicast_stop_rx) = oneshot::channel();
+    let interface_filter = config.interface_filter.clone();
 
     // On failure `multicast_tx` is dropped, which ends the answering task.
     let multicast = multicast::start(
@@ -563,7 +574,7 @@ pub async fn start(config: DiscoveryConfig, stop_rx: oneshot::Receiver<()>) -> D
             device: config.device.clone(),
             event_tx: multicast_tx,
         },
-        stop_rx,
+        multicast_stop_rx,
     )
     .await;
 
@@ -609,7 +620,23 @@ pub async fn start(config: DiscoveryConfig, stop_rx: oneshot::Receiver<()>) -> D
         }
     });
 
-    DiscoveryHandle { multicast, state }
+    let mdns = mdns::MdnsDiscovery::start(state.clone(), &interface_filter)
+        .inspect_err(|err| tracing::warn!("Could not start Beam mDNS discovery: {err}"))
+        .ok();
+    let mdns_stop = mdns.as_ref().map(mdns::MdnsDiscovery::stop_handle);
+    tokio::spawn(async move {
+        let _ = stop_rx.await;
+        if let Some(mdns_stop) = mdns_stop {
+            mdns_stop.stop().await;
+        }
+        let _ = multicast_stop_tx.send(());
+    });
+
+    DiscoveryHandle {
+        multicast,
+        mdns,
+        state,
+    }
 }
 
 /// Answers an announcement with a register request, as the protocol requires.

@@ -41,6 +41,7 @@ unicode-normalization = "0.1"
 uuid = { version = "1.24.0", features = ["serde", "v4"] }
 webrtc = { version = "0.14.0", optional = true }
 x509-parser = { version = "0.18.1", features = ["verify"], optional = true }
+mdns-sd = { version = "0.22.1", default-features = false, features = ["async"], optional = true }
 
 [target.'cfg(unix)'.dependencies]
 # Errno constants for classifying accept errors. Already in the tree as a
@@ -55,7 +56,7 @@ required-features = ["http"]
 [features]
 default = []
 crypto = ["ed25519-dalek", "rcgen", "rsa", "sha2", "tokio-util"]
-discovery = ["http", "multicast"]
+discovery = ["http", "multicast", "dep:mdns-sd"]
 http = ["crypto", "form_urlencoded", "http-body-util", "hyper", "hyper-util", "if-addrs", "pem", "percent-encoding", "reqwest", "rustls", "socket2", "time", "tokio-rustls", "tokio-util", "x509-parser"]
 multicast = ["if-addrs", "socket2", "tokio-util"]
 webrtc-signaling = ["tokio-tungstenite"]

@@ -9,6 +9,7 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.media.MediaScannerConnection
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
 import android.provider.DocumentsContract
@@ -39,6 +40,22 @@ class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
     private val beamFiles by lazy { BeamAndroidFiles(this) }
+    private var nearbyMulticastLock: WifiManager.MulticastLock? = null
+
+    override fun onStart() {
+        super.onStart()
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        nearbyMulticastLock = wifi?.createMulticastLock("Beam Nearby")?.apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    override fun onStop() {
+        nearbyMulticastLock?.release()
+        nearbyMulticastLock = null
+        super.onStop()
+    }
 
     /// share_handler drops share intents arriving via onNewIntent while the Dart side
     /// is not subscribed to its media stream yet, which happens when this singleTask
