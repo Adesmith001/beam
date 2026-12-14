@@ -13,6 +13,26 @@ part 'server.freezed.dart';
 // These functions are ignored because they are not marked as `pub`: `handle_server_event`, `handle_web_event`, `recv_opt`, `resolve_file_content`, `resolve_upload_target`, `stop`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ServerInstance`
 
+Future<RsBeamInvitation?> issueBeamInvitation() => RustLib.instance.api.crateApiServerIssueBeamInvitation();
+
+Future<void> revokeBeamInvitation({required String token}) => RustLib.instance.api.crateApiServerRevokeBeamInvitation(token: token);
+
+Future<RsBeamPeer> redeemBeamInvitation({
+  required String privateKey,
+  required String cert,
+  required String fingerprint,
+  required String host,
+  required int port,
+  required String token,
+}) => RustLib.instance.api.crateApiServerRedeemBeamInvitation(
+  privateKey: privateKey,
+  cert: cert,
+  fingerprint: fingerprint,
+  host: host,
+  port: port,
+  token: token,
+);
+
 /// Starts the HTTP server on the given port (IPv4 and IPv6).
 /// The server runs until [RsHttpServer::stop] is called.
 ///
@@ -167,6 +187,63 @@ class RegisterDtoV2 {
           fingerprint == other.fingerprint &&
           port == other.port &&
           protocol == other.protocol &&
+          download == other.download;
+}
+
+class RsBeamInvitation {
+  final String token;
+  final List<String> hosts;
+  final int port;
+  final int lifetimeSeconds;
+
+  const RsBeamInvitation({
+    required this.token,
+    required this.hosts,
+    required this.port,
+    required this.lifetimeSeconds,
+  });
+
+  @override
+  int get hashCode => token.hashCode ^ hosts.hashCode ^ port.hashCode ^ lifetimeSeconds.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RsBeamInvitation &&
+          runtimeType == other.runtimeType &&
+          token == other.token &&
+          hosts == other.hosts &&
+          port == other.port &&
+          lifetimeSeconds == other.lifetimeSeconds;
+}
+
+class RsBeamPeer {
+  final String alias;
+  final String version;
+  final String? deviceModel;
+  final DeviceType? deviceType;
+  final bool download;
+
+  const RsBeamPeer({
+    required this.alias,
+    required this.version,
+    this.deviceModel,
+    this.deviceType,
+    required this.download,
+  });
+
+  @override
+  int get hashCode => alias.hashCode ^ version.hashCode ^ deviceModel.hashCode ^ deviceType.hashCode ^ download.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is RsBeamPeer &&
+          runtimeType == other.runtimeType &&
+          alias == other.alias &&
+          version == other.version &&
+          deviceModel == other.deviceModel &&
+          deviceType == other.deviceType &&
           download == other.download;
 }
 

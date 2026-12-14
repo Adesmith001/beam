@@ -16,6 +16,38 @@ pub struct LsHttpClientV2 {
 }
 
 impl LsHttpClientV2 {
+    /// Redeems a Beam invitation over TLS pinned to the certificate in the invitation.
+    pub async fn redeem_invitation(
+        private_key: &str,
+        cert: &str,
+        fingerprint: String,
+        host: &str,
+        port: u16,
+        token: uuid::Uuid,
+        timeout: std::time::Duration,
+    ) -> Result<InfoResponseDtoV2, ClientError> {
+        let client = Self::try_new(private_key, cert, Some(fingerprint), Some(timeout))?;
+        let url = TargetUrl {
+            version: ApiVersion::BeamV1,
+            protocol: "https",
+            host: host.to_owned(),
+            port,
+            path: "/invitation",
+            params: &[],
+        }
+        .to_string();
+        let response = client
+            .client
+            .post(&url)
+            .body(token.to_string())
+            .send()
+            .await?;
+        if response.status() != StatusCode::OK {
+            return response.into_error().await;
+        }
+        Ok(response.json().await?)
+    }
+
     /// Creates a new HTTP client for v2.2 protocol.
     ///
     /// # Arguments

@@ -94,6 +94,39 @@ class Translations$beam$en {
   /// en: 'Enter IP address'
   String get enterIpAddress => 'Enter IP address';
 
+  /// en: 'Connect with QR'
+  String get connectWithQr => 'Connect with QR';
+
+  /// en: 'Show my QR code'
+  String get showConnectionQr => 'Show my QR code';
+
+  /// en: 'Scan QR code'
+  String get scanConnectionQr => 'Scan QR code';
+
+  /// en: 'Paste a Beam invitation'
+  String get connectionInvitation => 'Paste a Beam invitation';
+
+  /// en: 'This is not a valid Beam invitation.'
+  String get connectionInvitationInvalid => 'This is not a valid Beam invitation.';
+
+  /// en: 'Could not verify this invitation. Check the network and ask for a new QR code.'
+  String get connectionInvitationFailed => 'Could not verify this invitation. Check the network and ask for a new QR code.';
+
+  /// en: 'Start receiving with encryption enabled on a local network to show your QR code.'
+  String get connectionInvitationUnavailable => 'Start receiving with encryption enabled on a local network to show your QR code.';
+
+  /// en: 'This invitation expires after two minutes and can be used once.'
+  String get connectionInvitationExpiry => 'This invitation expires after two minutes and can be used once.';
+
+  /// en: 'Invitation expired'
+  String get connectionInvitationExpired => 'Invitation expired';
+
+  /// en: 'Connect to {name}?'
+  String confirmConnectionPeer({required Object name}) => 'Connect to ${name}?';
+
+  /// en: 'Camera unavailable. Allow camera access in settings or paste the invitation.'
+  String get cameraUnavailable => 'Camera unavailable. Allow camera access in settings or paste the invitation.';
+
   /// en: 'Nearby'
   String get nearby => 'Nearby';
 

@@ -20,6 +20,7 @@ import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/big_button.dart';
 import 'package:localsend_app/widget/custom_icon_button.dart';
 import 'package:localsend_app/widget/dialogs/add_file_dialog.dart';
+import 'package:localsend_app/widget/dialogs/beam_connection_dialog.dart';
 import 'package:localsend_app/widget/dialogs/send_mode_help_dialog.dart';
 import 'package:localsend_app/widget/file_thumbnail.dart';
 import 'package:localsend_app/widget/list_tile/device_list_tile.dart';
@@ -185,6 +186,18 @@ class SendTab extends StatelessWidget {
                   child: CustomIconButton(
                     onPressed: () async => vm.onTapAddress(context),
                     child: const Icon(Icons.ads_click),
+                  ),
+                ),
+                Tooltip(
+                  message: t.beam.connectWithQr,
+                  child: CustomIconButton(
+                    onPressed: () async {
+                      final peer = await showDialog<Device>(context: context, builder: (_) => const BeamConnectionDialog());
+                      if (peer != null && context.mounted) {
+                        await vm.onTapDevice(context, peer);
+                      }
+                    },
+                    child: const Icon(Icons.qr_code),
                   ),
                 ),
                 Tooltip(

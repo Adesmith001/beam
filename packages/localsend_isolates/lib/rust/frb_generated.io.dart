@@ -269,6 +269,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RegisterDtoV2 dco_decode_box_autoadd_register_dto_v_2(dynamic raw);
 
   @protected
+  RsBeamInvitation dco_decode_box_autoadd_rs_beam_invitation(dynamic raw);
+
+  @protected
   RsDeviceChannel dco_decode_box_autoadd_rs_device_channel(dynamic raw);
 
   @protected
@@ -387,6 +390,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PrepareUploadResponseDto? dco_decode_opt_box_autoadd_prepare_upload_response_dto(dynamic raw);
 
   @protected
+  RsBeamInvitation? dco_decode_opt_box_autoadd_rs_beam_invitation(dynamic raw);
+
+  @protected
   TlsConfig? dco_decode_opt_box_autoadd_tls_config(dynamic raw);
 
   @protected
@@ -442,6 +448,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ResultWithPublicKeyRegisterResponseDto dco_decode_result_with_public_key_register_response_dto(dynamic raw);
+
+  @protected
+  RsBeamInvitation dco_decode_rs_beam_invitation(dynamic raw);
+
+  @protected
+  RsBeamPeer dco_decode_rs_beam_peer(dynamic raw);
 
   @protected
   RsDeviceChannel dco_decode_rs_device_channel(dynamic raw);
@@ -757,6 +769,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RegisterDtoV2 sse_decode_box_autoadd_register_dto_v_2(SseDeserializer deserializer);
 
   @protected
+  RsBeamInvitation sse_decode_box_autoadd_rs_beam_invitation(SseDeserializer deserializer);
+
+  @protected
   RsDeviceChannel sse_decode_box_autoadd_rs_device_channel(SseDeserializer deserializer);
 
   @protected
@@ -877,6 +892,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PrepareUploadResponseDto? sse_decode_opt_box_autoadd_prepare_upload_response_dto(SseDeserializer deserializer);
 
   @protected
+  RsBeamInvitation? sse_decode_opt_box_autoadd_rs_beam_invitation(SseDeserializer deserializer);
+
+  @protected
   TlsConfig? sse_decode_opt_box_autoadd_tls_config(SseDeserializer deserializer);
 
   @protected
@@ -932,6 +950,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   ResultWithPublicKeyRegisterResponseDto sse_decode_result_with_public_key_register_response_dto(SseDeserializer deserializer);
+
+  @protected
+  RsBeamInvitation sse_decode_rs_beam_invitation(SseDeserializer deserializer);
+
+  @protected
+  RsBeamPeer sse_decode_rs_beam_peer(SseDeserializer deserializer);
 
   @protected
   RsDeviceChannel sse_decode_rs_device_channel(SseDeserializer deserializer);
@@ -1292,6 +1316,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_box_autoadd_register_dto_v_2(RegisterDtoV2 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_rs_beam_invitation(RsBeamInvitation self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_rs_device_channel(RsDeviceChannel self, SseSerializer serializer);
 
   @protected
@@ -1412,6 +1439,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_prepare_upload_response_dto(PrepareUploadResponseDto? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_rs_beam_invitation(RsBeamInvitation? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_tls_config(TlsConfig? self, SseSerializer serializer);
 
   @protected
@@ -1468,6 +1498,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_result_with_public_key_register_response_dto(ResultWithPublicKeyRegisterResponseDto self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_rs_beam_invitation(RsBeamInvitation self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_rs_beam_peer(RsBeamPeer self, SseSerializer serializer);
 
   @protected
   void sse_encode_rs_device_channel(RsDeviceChannel self, SseSerializer serializer);

@@ -1,11 +1,13 @@
 pub mod common;
 mod connection_limit;
 pub mod internal;
+mod invitation;
 mod peer_ip;
 pub mod v2;
 pub mod v3;
 pub mod web;
 
+pub use invitation::LIFETIME as INVITATION_LIFETIME;
 pub use peer_ip::PeerIp;
 
 use crate::crypto::cert::{fingerprint_from_cert_der, public_key_from_cert_der};
@@ -131,6 +133,7 @@ impl AppState {
 /// (as opposed to the event channels which are driven by incoming requests).
 pub struct ServerHandle {
     v2: Option<Arc<V2State>>,
+    invitation_issuer: Option<Arc<InternalState>>,
 
     /// The port the listeners are bound to.
     port: u16,
@@ -145,6 +148,19 @@ pub struct ServerHandle {
 }
 
 impl ServerHandle {
+    /// Replaces the outstanding TLS connection invitation, if supported.
+    pub async fn issue_invitation(&self) -> Option<uuid::Uuid> {
+        let issuer = self.invitation_issuer.as_ref()?;
+        Some(issuer.invitations.issue().await)
+    }
+
+    /// Closes an invitation without affecting a newer one.
+    pub async fn revoke_invitation(&self, token: uuid::Uuid) {
+        if let Some(issuer) = &self.invitation_issuer {
+            issuer.invitations.revoke(token).await;
+        }
+    }
+
     /// The port the listeners are bound to. Relevant when the server was
     /// started with port 0, where the OS picks the port.
     pub fn port(&self) -> u16 {
@@ -230,6 +246,11 @@ pub async fn start_with_port(
     let ipv4_socket_addr = SocketAddr::new(Ipv4Addr::UNSPECIFIED.into(), port);
     let info = Arc::new(Mutex::new(info));
     let state = AppState::new(info.clone(), internal_config, v2_config, web_config);
+    let invitation_issuer = if tls_config.is_some() && state.v2.is_some() {
+        state.internal.clone()
+    } else {
+        None
+    };
 
     let ipv4_listener = tokio::net::TcpListener::bind(ipv4_socket_addr).await?;
     // With port 0, the IPv6 listener must reuse the port the IPv4 listener got.
@@ -292,6 +313,7 @@ pub async fn start_with_port(
 
     Ok(ServerHandle {
         v2: state.v2.clone(),
+        invitation_issuer,
         port: bound_port,
         ipv6_bound,
         task: Mutex::new(Some(task)),
@@ -642,6 +664,9 @@ async fn handle_request_inner(mut req: Request<Incoming>) -> Result<Response<Box
     let v2_enabled = state.v2.is_some();
 
     match (req.method(), req.uri().path()) {
+        (&Method::POST, "/api/beam/v1/invitation") => {
+            invitation::redeem(req, state, client_info).await
+        }
         (&Method::GET, "/") => Ok(web::index(&state)),
         (&Method::GET, "/i18n.json") => web::i18n(&state),
         (&Method::POST, "/api/localsend/v2/prepare-download") => {
