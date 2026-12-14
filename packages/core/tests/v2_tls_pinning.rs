@@ -102,6 +102,7 @@ struct TestServer {
     port: u16,
     /// Requests that reached the application layer.
     prepare_uploads: Arc<Mutex<Vec<String>>>,
+    prepared_paths: Arc<Mutex<Vec<String>>>,
     /// The `sender_fingerprint` of every `PrepareUpload` event.
     sender_fingerprints: Arc<Mutex<Vec<Option<String>>>>,
     /// The claimed fingerprint of every `Register` event.
@@ -130,6 +131,7 @@ async fn start_tls_server_with_capabilities(
 ) -> TestServer {
     let _ = tracing_subscriber::fmt().with_test_writer().try_init();
     let prepare_uploads: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let prepared_paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let sender_fingerprints: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
     let registers: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let received: Arc<Mutex<Vec<(String, Vec<u8>)>>> = Arc::new(Mutex::new(Vec::new()));
@@ -139,6 +141,7 @@ async fn start_tls_server_with_capabilities(
 
     tokio::spawn({
         let prepare_uploads = prepare_uploads.clone();
+        let prepared_paths = prepared_paths.clone();
         let sender_fingerprints = sender_fingerprints.clone();
         let registers = registers.clone();
         let received = received.clone();
@@ -159,6 +162,10 @@ async fn start_tls_server_with_capabilities(
                             .lock()
                             .await
                             .extend(files.keys().cloned().collect::<Vec<_>>());
+                        prepared_paths
+                            .lock()
+                            .await
+                            .extend(files.values().map(|file| file.file_name.clone()));
                         let _ = decision_tx.send(PrepareUploadDecisionV2::Accept(
                             files.keys().cloned().collect(),
                         ));
@@ -222,6 +229,7 @@ async fn start_tls_server_with_capabilities(
     TestServer {
         port: handle.port(),
         prepare_uploads,
+        prepared_paths,
         sender_fingerprints,
         registers,
         received,
@@ -314,6 +322,86 @@ async fn beam_negotiation_requires_integrity_and_falls_back_for_stock_peers() {
             result.unwrap();
         }
     }
+}
+
+#[tokio::test]
+async fn beam_manifest_streams_mixed_files_and_preserves_relative_paths() {
+    let receiver = generate_identity();
+    let sender = generate_identity();
+    let server = start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
+    let client = client(&sender, Some(&receiver.fingerprint));
+    let cases = [
+        ("photo", "Pictures/Trip/photo.jpg", b"jpeg bytes".to_vec()),
+        ("empty", "Documents/empty.txt", Vec::new()),
+        (
+            "large",
+            "Documents/archive/data.bin",
+            (0..4 * 1024 * 1024).map(|index| (index % 251) as u8).collect(),
+        ),
+    ];
+    let files: Vec<FileDto> = cases
+        .iter()
+        .map(|(id, path, bytes)| {
+            let mut file = file_dto(id, bytes.len() as u64);
+            file.file_name = (*path).to_owned();
+            file.sha256 = Some(localsend::crypto::hash::sha256_hex(bytes));
+            file
+        })
+        .collect();
+    let response = client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &files),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    for (id, _, bytes) in &cases {
+        let token = &response.files[*id];
+        upload_bytes(&client, server.port, &response.session_id, id, token, bytes)
+            .await
+            .0
+            .unwrap();
+    }
+    let mut paths = server.prepared_paths.lock().await.clone();
+    paths.sort();
+    let mut expected_paths: Vec<String> = cases.iter().map(|(_, path, _)| (*path).to_owned()).collect();
+    expected_paths.sort();
+    assert_eq!(paths, expected_paths);
+    let received = server.received.lock().await;
+    for (id, _, bytes) in &cases {
+        assert_eq!(received.iter().find(|(actual_id, _)| actual_id == id).unwrap().1, *bytes);
+    }
+}
+
+#[tokio::test]
+async fn beam_peer_never_downgrades_an_invalid_manifest() {
+    let receiver = generate_identity();
+    let sender = generate_identity();
+    let server = start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
+    let client = client(&sender, Some(&receiver.fingerprint));
+    let mut file = file_dto("missing-hash", 5);
+    file.file_name = "folder/file.txt".to_owned();
+    let result = client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(matches!(result, Err(ClientError::Other(_))));
+    assert!(server.prepare_uploads.lock().await.is_empty());
 }
 
 /// Uploads `bytes` and returns how many bytes were actually read from the

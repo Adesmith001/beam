@@ -128,15 +128,22 @@ impl LsHttpClientV2 {
             .get(url)
             .timeout(std::time::Duration::from_secs(3))
             .send()
-            .await?;
+            .await;
+        // Capability discovery is optional. A peer that cannot answer this
+        // endpoint may still accept the standard LocalSend v2 request.
+        let Ok(response) = response else {
+            return Ok(false);
+        };
         let supported = match response.status() {
             StatusCode::OK => {
-                let capabilities = response.json::<Capabilities>().await?;
-                Ok(capabilities.manifest_versions.contains(&MANIFEST_VERSION))
+                response
+                    .json::<Capabilities>()
+                    .await
+                    .map(|capabilities| capabilities.manifest_versions.contains(&MANIFEST_VERSION))
+                    .unwrap_or(false)
             }
-            StatusCode::NOT_FOUND | StatusCode::METHOD_NOT_ALLOWED => Ok(false),
-            _ => response.into_error().await,
-        }?;
+            _ => false,
+        };
         let _ = self.beam_capability.set((host.to_owned(), port, supported));
         Ok(supported)
     }
@@ -252,8 +259,12 @@ impl LsHttpClientV2 {
             };
             let enhanced = self.peer_pinned
                 && protocol == ProtocolType::Https
-                && manifest.validate().is_ok()
                 && self.supports_beam_manifest(ip, port).await?;
+            if enhanced {
+                manifest
+                    .validate()
+                    .map_err(|message| anyhow::anyhow!(message))?;
+            }
             let (version, body) = if enhanced {
                 (ApiVersion::BeamV1, serde_json::to_string(&manifest)?)
             } else {
