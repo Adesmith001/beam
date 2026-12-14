@@ -21,7 +21,13 @@
     "audio": "Audio",
     "choosePhotosAndVideos": "Choose photos and videos",
     "mediaAccessDenied": "Allow media access to browse your library. You can still choose individual files.",
-    "limitedMediaAccess": "Only the items you’ve allowed appear here."
+    "limitedMediaAccess": "Only the items you’ve allowed appear here.",
+    "browsePhotoLibrary": "Browse photo library",
+    "managePhotoAccess": "Manage Photos access",
+    "pickerMayDownload": "The system picker may download the items you choose from iCloud.",
+    "cloudOnly": "Download this item on your device before sending it offline.",
+    "compoundAsset": "Choose a still image or a standalone video to send this item.",
+    "photoPickerVersion": "The system Photos picker requires iOS 14 or later."
   },
   "general": {
     "accept": "Accept",

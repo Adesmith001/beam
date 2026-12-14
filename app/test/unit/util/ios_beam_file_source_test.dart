@@ -1,0 +1,91 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:localsend_app/model/beam_file_source.dart';
+import 'package:localsend_app/util/native/ios_beam_file_source.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('beam-ios-file-source');
+  final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+
+  tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  test('keeps saved folders as opaque IDs and sends a staged original under its provider name', () async {
+    final cache = await Directory.systemTemp.createTemp('beam-ios-test');
+    addTearDown(() => cache.delete(recursive: true));
+    final staged = await File('${cache.path}/random.tmp').writeAsBytes([1, 2, 3]);
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'listDocuments':
+          if (call.arguments == null) {
+            return [
+              {'id': 'folder-id', 'name': 'Files', 'isDirectory': true},
+            ];
+          }
+          expect(call.arguments, 'folder-id');
+          return [
+            {'id': 'folder-id/item', 'name': 'Report.pdf', 'isDirectory': false},
+          ];
+        case 'stageDocument':
+          expect(call.arguments, 'folder-id/item');
+          return {'path': staged.path, 'name': 'Report.pdf'};
+      }
+      throw MissingPluginException(call.method);
+    });
+
+    final root = (await iosBeamDocuments.list()).single;
+    final entry = (await iosBeamDocuments.list(directoryId: root.id)).single;
+    final file = await iosBeamDocuments.prepareSend(entry);
+    expect(file.name, 'Report.pdf');
+    expect(file.size, 3);
+    expect(file.path, staged.path);
+  });
+
+  test('marks unsupported and discovered cloud-only originals unavailable', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      switch (call.method) {
+        case 'authorizePhotos':
+          return 'limited';
+        case 'listPhotos':
+          return [
+            {'id': 'live', 'name': 'Live.heic', 'isDirectory': false, 'reason': 'compoundAsset'},
+            {'id': 'remote', 'name': 'Remote.mov', 'isDirectory': false},
+          ];
+        case 'stagePhoto':
+          expect(call.arguments, 'remote');
+          throw PlatformException(code: 'cloudOnly');
+      }
+      throw MissingPluginException(call.method);
+    });
+
+    final source = await openIosBeamPhotoLibrary();
+    final entries = await source.list();
+    expect(source.unavailableReason(entries.first), 'compoundAsset');
+    expect(entries.first.isAvailable, isFalse);
+    await expectLater(source.prepareSend(entries.last), throwsA(isA<PlatformException>()));
+    final remote = (await source.list()).last;
+    expect(source.unavailableReason(remote), 'cloudOnly');
+    expect(remote.isAvailable, isFalse);
+  });
+
+  test('opens provider bytes lazily and removes the staged copy after reading', () async {
+    final cache = await Directory.systemTemp.createTemp('beam-ios-read-test');
+    addTearDown(() => cache.delete(recursive: true));
+    final staged = File('${cache.path}/staged');
+    var reads = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'stageDocument');
+      reads++;
+      await staged.writeAsBytes([4, 5, 6]);
+      return {'path': staged.path, 'name': 'Report.pdf'};
+    });
+
+    final stream = iosBeamDocuments.openRead(const BeamFileEntry(id: 'folder-id/item', name: 'Report.pdf', isDirectory: false));
+    expect(reads, 0);
+    expect(await stream.expand((bytes) => bytes).toList(), [4, 5, 6]);
+    expect(reads, 1);
+    expect(await staged.exists(), isFalse);
+  });
+}

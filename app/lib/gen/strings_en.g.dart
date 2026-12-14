@@ -146,6 +146,24 @@ class Translations$beam$en {
 
   /// en: 'Only the items you’ve allowed appear here.'
   String get limitedMediaAccess => 'Only the items you’ve allowed appear here.';
+
+  /// en: 'Browse photo library'
+  String get browsePhotoLibrary => 'Browse photo library';
+
+  /// en: 'Manage Photos access'
+  String get managePhotoAccess => 'Manage Photos access';
+
+  /// en: 'The system picker may download the items you choose from iCloud.'
+  String get pickerMayDownload => 'The system picker may download the items you choose from iCloud.';
+
+  /// en: 'Download this item on your device before sending it offline.'
+  String get cloudOnly => 'Download this item on your device before sending it offline.';
+
+  /// en: 'Choose a still image or a standalone video to send this item.'
+  String get compoundAsset => 'Choose a still image or a standalone video to send this item.';
+
+  /// en: 'The system Photos picker requires iOS 14 or later.'
+  String get photoPickerVersion => 'The system Photos picker requires iOS 14 or later.';
 }
 
 // Path: general

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/beam_file_browser_page.dart';
@@ -8,6 +9,7 @@ import 'package:localsend_app/provider/selection/selected_sending_files_provider
 import 'package:localsend_app/util/native/android_beam_file_source.dart';
 import 'package:localsend_app/util/native/app_owned_file_source.dart';
 import 'package:localsend_app/util/native/file_picker.dart';
+import 'package:localsend_app/util/native/ios_beam_file_source.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/beam_glass_panel.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
@@ -15,6 +17,8 @@ import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
+
+enum _IosMediaAction { browse, pick, manageAccess }
 
 class FilesTab extends StatelessWidget {
   final VoidCallback onChooseDevice;
@@ -120,6 +124,109 @@ class FilesTab extends StatelessWidget {
     }
   }
 
+  String? _iosSourceError(String? code) => switch (code) {
+    'reauthorizeFolder' => t.beam.reconnectFolder,
+    'photoPermission' => t.beam.mediaAccessDenied,
+    'cloudOnly' => t.beam.cloudOnly,
+    'compoundAsset' => t.beam.compoundAsset,
+    'iosVersion' => t.beam.photoPickerVersion,
+    _ => null,
+  };
+
+  String? _iosErrorLabel(Object error) => error is PlatformException ? _iosSourceError(error.code) : null;
+
+  Future<void> _browseIosFolders(BuildContext context) {
+    return _showBrowser(
+      context,
+      BeamFileBrowserPage(
+        title: t.beam.connectedFolders,
+        source: iosBeamDocuments,
+        onAuthorizeFolder: (folder) async => await pickIosBeamFolder(replacingId: folder?.id) != null,
+        unavailableLabel: (entry) => _iosSourceError(iosBeamDocuments.unavailableReason(entry)),
+        errorLabel: _iosErrorLabel,
+      ),
+    );
+  }
+
+  Future<void> _pickIosFiles(BuildContext context) async {
+    try {
+      final files = await pickIosBeamDocuments();
+      if (context.mounted) {
+        await _addFiles(context, files);
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_iosErrorLabel(error) ?? t.beam.fileUnavailable)));
+      }
+    }
+  }
+
+  Future<void> _showIosMedia(BuildContext context) async {
+    final choices = {
+      _IosMediaAction.browse: t.beam.browsePhotoLibrary,
+      _IosMediaAction.pick: t.beam.choosePhotosAndVideos,
+      _IosMediaAction.manageAccess: t.beam.managePhotoAccess,
+    };
+    final choice = await showDialog<_IosMediaAction>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: Text(t.sendTab.picker.media),
+        children: [
+          for (final entry in choices.entries)
+            SimpleDialogOption(
+              onPressed: () => Navigator.of(dialogContext).pop(entry.key),
+              child: Text(entry.value),
+            ),
+        ],
+      ),
+    );
+    if (choice == null || !context.mounted) {
+      return;
+    }
+    try {
+      switch (choice) {
+        case _IosMediaAction.browse:
+          final source = await openIosBeamPhotoLibrary();
+          if (context.mounted) {
+            await _showBrowser(
+              context,
+              BeamFileBrowserPage(
+                title: t.beam.photos,
+                source: source,
+                notice: source.isLimited ? t.beam.limitedMediaAccess : null,
+                unavailableLabel: (entry) => _iosSourceError(source.unavailableReason(entry)),
+                errorLabel: _iosErrorLabel,
+              ),
+            );
+          }
+        case _IosMediaAction.pick:
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (dialogContext) => AlertDialog(
+              title: Text(t.beam.choosePhotosAndVideos),
+              content: Text(t.beam.pickerMayDownload),
+              actions: [
+                TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(t.general.cancel)),
+                FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.general.continueStr)),
+              ],
+            ),
+          );
+          if (confirmed == true && context.mounted) {
+            final files = await pickIosBeamPhotos();
+            if (context.mounted) {
+              await _addFiles(context, files);
+            }
+          }
+        case _IosMediaAction.manageAccess:
+          await manageIosBeamPhotoAccess();
+      }
+    } catch (error) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_iosErrorLabel(error) ?? t.beam.folderUnavailable)));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final ref = context.ref;
@@ -127,6 +234,7 @@ class FilesTab extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isAndroid = checkPlatform([TargetPlatform.android]);
+    final isIos = checkPlatform([TargetPlatform.iOS]);
     final options = FilePickerOption.getOptionsForPlatform();
     final sources = [FilePickerOption.file, FilePickerOption.media, FilePickerOption.folder].where(options.contains);
 
@@ -156,21 +264,24 @@ class FilesTab extends StatelessWidget {
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () async => _browseAppFiles(context),
                   ),
-                if (isAndroid)
+                if (isAndroid || isIos)
                   ListTile(
                     leading: Icon(Icons.folder_open, color: colors.primary),
                     title: Text(t.beam.connectedFolders),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: () async => _browseAndroidFolders(context),
+                    onTap: isIos ? () async => _browseIosFolders(context) : () async => _browseAndroidFolders(context),
                   ),
                 for (final source in sources)
                   ListTile(
                     leading: Icon(source.icon, color: colors.primary),
                     title: Text(source.label),
                     trailing: const Icon(Icons.chevron_right),
-                    onTap: isAndroid && source == FilePickerOption.media
-                        ? () async => _showAndroidMedia(context)
-                        : () async => ref.global.dispatchAsync(PickFileAction(option: source, context: context)),
+                    onTap: switch (source) {
+                      FilePickerOption.media when isAndroid => () async => _showAndroidMedia(context),
+                      FilePickerOption.media when isIos => () async => _showIosMedia(context),
+                      FilePickerOption.file when isIos => () async => _pickIosFiles(context),
+                      _ => () async => ref.global.dispatchAsync(PickFileAction(option: source, context: context)),
+                    },
                   ),
                 ListTile(
                   leading: Icon(Icons.history, color: colors.primary),

@@ -1,0 +1,135 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart';
+import 'package:localsend_app/model/beam_file_source.dart';
+import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_isolates/util/file_path_helper.dart';
+
+const _channel = MethodChannel('beam-ios-file-source');
+
+const iosBeamDocuments = IosBeamDocumentSource();
+
+Future<BeamFileEntry?> pickIosBeamFolder({String? replacingId}) async {
+  final folder = await _channel.invokeMapMethod<String, Object?>('pickFolder', replacingId);
+  return folder == null ? null : _entry(folder);
+}
+
+Future<List<CrossFile>> pickIosBeamDocuments() => _pickFiles('pickDocuments');
+
+/// The system may download the user's explicit selection from iCloud.
+Future<List<CrossFile>> pickIosBeamPhotos() => _pickFiles('pickPhotos');
+
+Future<IosBeamPhotoSource> openIosBeamPhotoLibrary() async {
+  final permission = await _channel.invokeMethod<String>('authorizePhotos');
+  return IosBeamPhotoSource._(isLimited: permission == 'limited');
+}
+
+Future<void> manageIosBeamPhotoAccess() => _channel.invokeMethod<void>('managePhotoAccess');
+
+class IosBeamDocumentSource implements BeamFileSource {
+  const IosBeamDocumentSource();
+
+  String? unavailableReason(BeamFileEntry entry) => _unavailableReason(entry);
+
+  @override
+  Future<List<BeamFileEntry>> list({String? directoryId}) async {
+    final entries = await _channel.invokeListMethod<Map<Object?, Object?>>('listDocuments', directoryId);
+    return (entries ?? []).map(_entry).toList();
+  }
+
+  @override
+  Stream<List<int>> openRead(BeamFileEntry entry) => _openRead(() => prepareSend(entry));
+
+  @override
+  Future<CrossFile> prepareSend(BeamFileEntry entry) => _stage('stageDocument', entry);
+}
+
+class IosBeamPhotoSource implements BeamFileSource {
+  final bool isLimited;
+  final _unavailable = <String, String>{};
+
+  IosBeamPhotoSource._({required this.isLimited});
+
+  String? unavailableReason(BeamFileEntry entry) => _unavailableReason(entry) ?? _unavailable[entry.id];
+
+  @override
+  Future<List<BeamFileEntry>> list({String? directoryId}) async {
+    final entries = await _channel.invokeListMethod<Map<Object?, Object?>>('listPhotos');
+    return (entries ?? []).map((entry) => _entry(entry, reason: _unavailable[entry['id']])).toList();
+  }
+
+  @override
+  Stream<List<int>> openRead(BeamFileEntry entry) => _openRead(() => prepareSend(entry));
+
+  @override
+  Future<CrossFile> prepareSend(BeamFileEntry entry) async {
+    try {
+      return await _stage('stagePhoto', entry);
+    } on PlatformException catch (error) {
+      if (error.code == 'cloudOnly' || error.code == 'compoundAsset') {
+        _unavailable[entry.id] = error.code;
+      }
+      rethrow;
+    }
+  }
+}
+
+class _IosBeamEntry extends BeamFileEntry {
+  final String? unavailableReason;
+
+  _IosBeamEntry(Map<Object?, Object?> data, this.unavailableReason)
+    : super(
+        id: data['id']! as String,
+        name: data['name']! as String,
+        isDirectory: data['isDirectory']! as bool,
+        isAvailable: unavailableReason == null,
+        size: data['size'] as int?,
+        modified: _timestamp(data['modified']),
+      );
+}
+
+BeamFileEntry _entry(Map<Object?, Object?> data, {String? reason}) => _IosBeamEntry(data, data['reason'] as String? ?? reason);
+
+String? _unavailableReason(BeamFileEntry entry) => entry is _IosBeamEntry ? entry.unavailableReason : null;
+
+DateTime? _timestamp(Object? milliseconds) => milliseconds is num ? DateTime.fromMillisecondsSinceEpoch(milliseconds.toInt(), isUtc: true) : null;
+
+Future<List<CrossFile>> _pickFiles(String method) async {
+  final files = await _channel.invokeListMethod<Map<Object?, Object?>>(method);
+  return Future.wait((files ?? []).map(_crossFile));
+}
+
+Future<CrossFile> _stage(String method, BeamFileEntry entry) async {
+  if (entry.isDirectory || !entry.isAvailable) {
+    throw PlatformException(code: 'unavailable');
+  }
+  final file = await _channel.invokeMapMethod<String, Object?>(method, entry.id);
+  return _crossFile(file!);
+}
+
+Future<CrossFile> _crossFile(Map<Object?, Object?> data) async {
+  final name = data['name']! as String;
+  final file = File(data['path']! as String);
+  return CrossFile(
+    name: name,
+    fileType: name.guessFileType(),
+    size: await file.length(),
+    path: file.path,
+    asset: null,
+    thumbnail: null,
+    bytes: null,
+    lastModified: _timestamp(data['modified'])?.toIso8601String(),
+    lastAccessed: null,
+  );
+}
+
+Stream<List<int>> _openRead(Future<CrossFile> Function() stage) async* {
+  final file = File((await stage()).path!);
+  try {
+    yield* file.openRead();
+  } finally {
+    if (await file.exists()) {
+      await file.delete();
+    }
+  }
+}
