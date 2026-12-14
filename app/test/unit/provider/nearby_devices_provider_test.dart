@@ -38,14 +38,15 @@ void main() {
     expect(ref.read(discoveryLoggerProvider).map((e) => e.log), ['[DISCOVER] Nice Banana (192.168.1.2, model: Pixel)']);
   });
 
-  test('Should replace a device by its updated state', () async {
-    final untested = _createDevice(fingerprint: '111', outbound: ChannelOutbound.untested);
+  test('Should hide a device after its last confirmed channel fails', () async {
+    final reachable = _createDevice(fingerprint: '111');
     final failed = _createDevice(fingerprint: '111', outbound: ChannelOutbound.failed);
-    final ref = createContainer([DiscoveryDeviceEvent(device: untested), DiscoveryDeviceEvent(device: failed)]);
+    final ref = createContainer([DiscoveryDeviceEvent(device: reachable), DiscoveryDeviceEvent(device: failed)]);
 
     await ref.redux(nearbyDevicesProvider).dispatchAsync(StartDiscoveryListener());
 
-    expect(ref.read(nearbyDevicesProvider).devices, {'111': failed});
+    expect(ref.read(nearbyDevicesProvider).devices, isEmpty);
+    expect(ref.read(nearbyDevicesProvider).allDevices, isEmpty);
   });
 
   test('Should only log an unreachable device', () async {

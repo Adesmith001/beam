@@ -35,6 +35,7 @@ pub enum InternalEvent {
 pub(crate) struct InternalState {
     show_token: String,
     event_tx: mpsc::Sender<InternalEvent>,
+    pub(crate) invitations: super::invitation::Invitations,
 }
 
 impl InternalState {
@@ -42,6 +43,7 @@ impl InternalState {
         Self {
             show_token: config.show_token,
             event_tx: config.event_tx,
+            invitations: super::invitation::Invitations::default(),
         }
     }
 }

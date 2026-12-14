@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:collection/collection.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/state/server/receive_session_state.dart';
 import 'package:localsend_app/model/state/server/receiving_file.dart';
 import 'package:localsend_app/pages/home_page.dart';
@@ -23,6 +23,7 @@ import 'package:localsend_app/provider/selection/selected_receiving_files_provid
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/util/native/receive_storage.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
 import 'package:localsend_app/widget/dialogs/open_file_dialog.dart';
 import 'package:localsend_isolates/isolate.dart';
@@ -47,6 +48,7 @@ final _logger = Logger('ReceiveController');
 /// the events handled here.
 class ReceiveController {
   final ServerUtils server;
+  String? _checkingStorageForSession;
 
   ReceiveController(this.server);
 
@@ -139,7 +141,8 @@ class ReceiveController {
       quickSave = true;
     }
 
-    if (quickSave) {
+    final allFiles = {for (final file in files.values) file.id: file.fileName};
+    if (quickSave && await _checkReceiveStorage(sessionId, allFiles)) {
       // Push before accepting: the permission request in [acceptFileRequest] may block for a while.
       // ignore: use_build_context_synchronously, unawaited_futures
       Routerino.context.pushImmediately(
@@ -151,9 +154,10 @@ class ReceiveController {
       );
 
       // accept all files
-      await acceptFileRequest({
-        for (final f in files.values) f.id: f.fileName,
-      });
+      await acceptFileRequest(allFiles);
+      return;
+    }
+    if (server.getStateOrNull()?.session?.sessionId != sessionId) {
       return;
     }
 
@@ -205,10 +209,14 @@ class ReceiveController {
           }
 
           final selectedFiles = ref.read(selectedReceivingFilesProvider);
+          final context = Routerino.context;
+          if (!await _checkReceiveStorage(sessionId, selectedFiles) || !context.mounted) {
+            return;
+          }
 
           // Push before accepting: the permission request in [acceptFileRequest] may block for a while.
           unawaited(
-            Routerino.context.pushAndRemoveUntilImmediately(
+            context.pushAndRemoveUntilImmediately(
               removeUntil: ReceivePage,
               builder: () => ProgressPage(
                 showAppBar: false,
@@ -582,6 +590,11 @@ class ReceiveController {
       }
     }
 
+    final updatedSession = server.getStateOrNull()?.session;
+    if (updatedSession == null || updatedSession.sessionId != session.sessionId || updatedSession.status != SessionStatus.sending) {
+      return;
+    }
+
     // Keep the process alive for the whole transfer. Started here because:
     // - the app is still in the foreground, and Android 12+ rejects starting a foreground service
     //   from the background,
@@ -591,13 +604,65 @@ class ReceiveController {
 
     // From here on, the server isolate receives all accepted files on its own
     // and reports back via upload progress/result events.
-    final updatedSession = server.getStateOrNull()?.session;
-    if (updatedSession == null) {
-      return;
-    }
     server.ref
         .redux(parentIsolateProvider)
         .dispatch(IsolateHttpServerPrepareUploadDecisionAction(config: _buildReceiveConfig(updatedSession, fileNameMap)));
+  }
+
+  Future<bool> _checkReceiveStorage(String sessionId, Map<String, String> selected) async {
+    final session = server.getStateOrNull()?.session;
+    if (session == null || session.sessionId != sessionId || session.status != SessionStatus.waiting || _checkingStorageForSession == sessionId) {
+      return false;
+    }
+    _checkingStorageForSession = sessionId;
+    try {
+      var directBytes = 0;
+      var galleryBytes = 0;
+      for (final id in selected.keys) {
+        final file = session.files[id]?.file;
+        if (file == null) {
+          continue;
+        }
+        if (session.saveToGallery && (file.fileType == FileType.image || file.fileType == FileType.video)) {
+          galleryBytes += file.size;
+        } else {
+          directBytes += file.size;
+        }
+      }
+      if (session.cacheDirectory == session.destinationDirectory) {
+        directBytes += galleryBytes;
+        galleryBytes = 0;
+      }
+      final capacities = await Future.wait([
+        if (directBytes > 0) _canStore(session.destinationDirectory, directBytes),
+        if (galleryBytes > 0) _canStore(session.cacheDirectory, galleryBytes),
+      ]);
+      final current = server.getStateOrNull()?.session;
+      if (current == null ||
+          current.sessionId != sessionId ||
+          current.status != SessionStatus.waiting ||
+          current.destinationDirectory != session.destinationDirectory ||
+          current.saveToGallery != session.saveToGallery) {
+        return false;
+      }
+      if (capacities.contains(false)) {
+        final context = Routerino.context;
+        if (context.mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.receiveStorageFull)));
+        }
+        return false;
+      }
+      return true;
+    } finally {
+      if (_checkingStorageForSession == sessionId) {
+        _checkingStorageForSession = null;
+      }
+    }
+  }
+
+  Future<bool> _canStore(String path, int bytes) async {
+    final available = await getAvailableReceiveBytes(path);
+    return available == null || available >= bytes;
   }
 
   HttpServerReceiveConfig _buildReceiveConfig(ReceiveSessionState session, Map<String, String> fileNameMap) {

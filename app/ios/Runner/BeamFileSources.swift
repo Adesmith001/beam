@@ -44,8 +44,10 @@ final class BeamFileSources: NSObject, UIDocumentPickerDelegate {
         return try self.withFolder(id) { url in try self.stageDocument(url) }
       }
     case "authorizePhotos": authorizePhotos(result)
+    case "photoAuthorizationStatus": result(photoPermissionLabel(photoAuthorization))
     case "managePhotoAccess": managePhotoAccess(result)
     case "listPhotos": run(result) { try self.listPhotos() }
+    case "photoThumbnail": worker.async { self.loadPhotoThumbnail(id, result: result) }
     case "stagePhoto":
       worker.async {
         guard let id = id, let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
@@ -333,6 +335,38 @@ extension BeamFileSources {
   private func photoPermissionLabel(_ status: PHAuthorizationStatus) -> String? {
     if #available(iOS 14, *), status == .limited { return "limited" }
     return status == .authorized ? "authorized" : nil
+  }
+
+  private func loadPhotoThumbnail(_ id: String?, result: @escaping FlutterResult) {
+    guard let id = id, photoPermissionLabel(photoAuthorization) != nil,
+          let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject else {
+      finish(result)
+      return
+    }
+    let maxSide: CGFloat = 256
+    let options = PHImageRequestOptions()
+    options.isNetworkAccessAllowed = false
+    options.deliveryMode = .fastFormat
+    options.resizeMode = .fast
+    PHImageManager.default().requestImage(
+      for: asset, targetSize: CGSize(width: maxSide, height: maxSide), contentMode: .aspectFit, options: options
+    ) { image, _ in
+      guard let image = image, image.size.width > 0, image.size.height > 0 else {
+        self.finish(result)
+        return
+      }
+      // Photos can reuse a cached image larger than the requested target size.
+      self.worker.async {
+        let scale = min(image.scale, maxSide / max(image.size.width, image.size.height))
+        let size = CGSize(width: max(1, floor(image.size.width * scale)), height: max(1, floor(image.size.height * scale)))
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let jpeg = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.75) { _ in
+          image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        self.finish(result, value: FlutterStandardTypedData(bytes: jpeg))
+      }
+    }
   }
 
   private func authorizePhotos(_ result: @escaping FlutterResult) {

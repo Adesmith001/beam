@@ -4,8 +4,10 @@ import 'package:collection/collection.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:flutter/foundation.dart';
 import 'package:localsend_app/model/state/network_state.dart';
+import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/util/network_interfaces.dart';
 import 'package:logging/logging.dart';
 import 'package:network_info_plus/network_info_plus.dart' as plugin;
@@ -16,6 +18,13 @@ final _logger = Logger('NetworkInfo');
 final localIpProvider = ReduxProvider<LocalIpService, NetworkState>((ref) {
   return LocalIpService(
     ref.notifier(settingsProvider),
+    onInterfacesChanged: () {
+      if (ref.read(parentIsolateProvider).discovery == null) {
+        return;
+      }
+      ref.redux(nearbyDevicesProvider).dispatch(ClearFoundDevicesAction());
+      ref.redux(parentIsolateProvider).dispatch(IsolateDiscoveryRestartAction());
+    },
   );
 });
 
@@ -23,8 +32,9 @@ StreamSubscription? _subscription;
 
 class LocalIpService extends ReduxNotifier<NetworkState> {
   final SettingsService _settingsService;
+  final void Function()? _onInterfacesChanged;
 
-  LocalIpService(this._settingsService);
+  LocalIpService(this._settingsService, {void Function()? onInterfacesChanged}) : _onInterfacesChanged = onInterfacesChanged;
 
   @override
   NetworkState init() {
@@ -67,15 +77,26 @@ class InitLocalIpAction extends ReduxAction<LocalIpService, NetworkState> {
 }
 
 class FetchLocalIpAction extends AsyncReduxAction<LocalIpService, NetworkState> {
+  bool _interfacesChanged = false;
+
   @override
   Future<NetworkState> reduce() async {
+    final ips = await _getIp(
+      whitelist: notifier._settingsService.state.networkWhitelist,
+      blacklist: notifier._settingsService.state.networkBlacklist,
+    );
+    _interfacesChanged = state.initialized && !const SetEquality<String>().equals(state.localIps.toSet(), ips.toSet());
     return NetworkState(
-      localIps: await _getIp(
-        whitelist: notifier._settingsService.state.networkWhitelist,
-        blacklist: notifier._settingsService.state.networkBlacklist,
-      ),
+      localIps: ips,
       initialized: true,
     );
+  }
+
+  @override
+  void after() {
+    if (_interfacesChanged) {
+      notifier._onInterfacesChanged?.call();
+    }
   }
 }
 

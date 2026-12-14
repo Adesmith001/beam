@@ -97,6 +97,11 @@ class RegisterDeviceAction extends AsyncReduxAction<NearbyDevicesService, Nearby
   Future<NearbyDevicesState> reduce() async {
     assert(device.ip?.isNotEmpty ?? false, 'IP must not be empty');
 
+    final channels = device.channels.whereType<HttpChannel>();
+    if (channels.isNotEmpty && channels.every((channel) => channel.outbound == ChannelOutbound.failed)) {
+      return state.copyWith(devices: {...state.devices}..remove(device.fingerprint));
+    }
+
     final favoriteDevice = notifier._favoriteService.state.firstWhereOrNull((e) => e.fingerprint == device.fingerprint);
     if (favoriteDevice != null && !favoriteDevice.customAlias) {
       // Update existing favorite with new alias

@@ -1,8 +1,12 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/model/beam_file_index.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/beam_file_browser_page.dart';
+import 'package:localsend_app/pages/beam_file_search_page.dart';
 import 'package:localsend_app/pages/receive_history_page.dart';
 import 'package:localsend_app/pages/selected_files_page.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
@@ -14,6 +18,7 @@ import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/beam_glass_panel.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
+import 'package:path/path.dart' as path;
 import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
@@ -26,15 +31,52 @@ class FilesTab extends StatelessWidget {
   const FilesTab({required this.onChooseDevice, super.key});
 
   Future<void> _addFiles(BuildContext context, List<CrossFile> files) async {
-    if (files.isNotEmpty) {
+    if (context.mounted && files.isNotEmpty) {
       await context.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: files, converter: Future.value));
     }
   }
 
-  Future<void> _showBrowser(BuildContext context, BeamFileBrowserPage page) async {
+  Future<void> _showBrowser(BuildContext context, Widget page) async {
     final file = await Navigator.of(context).push<CrossFile>(MaterialPageRoute(builder: (_) => page));
     if (file != null && context.mounted) {
       await _addFiles(context, [file]);
+    }
+  }
+
+  Future<void> _searchFiles(BuildContext context) async {
+    try {
+      final documents = await getApplicationDocumentsDirectory();
+      final support = await getApplicationSupportDirectory();
+      final sources = <BeamFileIndexSource>[
+        BeamFileIndexSource(id: 'beam', label: t.beam.appFiles, source: AppOwnedFileSource(documents)),
+      ];
+      if (checkPlatform([TargetPlatform.android])) {
+        sources.add(BeamFileIndexSource(id: 'android-folders', label: t.beam.connectedFolders, source: androidBeamDocuments));
+        for (final kind in AndroidBeamMediaKind.values) {
+          final access = await getAndroidBeamMediaAccess(kind);
+          if (access != AndroidBeamMediaAccess.denied) {
+            final (label, category) = switch (kind) {
+              AndroidBeamMediaKind.photos => (t.beam.photos, BeamFileCategory.photos),
+              AndroidBeamMediaKind.videos => (t.beam.videos, BeamFileCategory.videos),
+              AndroidBeamMediaKind.audio => (t.beam.audio, BeamFileCategory.audio),
+            };
+            sources.add(BeamFileIndexSource(id: 'android-${kind.name}', label: label, source: androidBeamMedia(kind), category: category));
+          }
+        }
+      } else {
+        sources.add(BeamFileIndexSource(id: 'ios-folders', label: t.beam.connectedFolders, source: iosBeamDocuments));
+        final photos = await iosBeamPhotoLibraryIfAuthorized();
+        if (photos != null) {
+          sources.add(BeamFileIndexSource(id: 'ios-photos', label: t.beam.photos, source: photos));
+        }
+      }
+      if (context.mounted) {
+        await _showBrowser(context, BeamFileSearchPage(sources: sources, historyFile: File(path.join(support.path, 'beam-search-history.json'))));
+      }
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.beam.unavailableSources)));
+      }
     }
   }
 
@@ -44,7 +86,7 @@ class FilesTab extends StatelessWidget {
       if (!context.mounted) {
         return;
       }
-      await _showBrowser(context, BeamFileBrowserPage(source: source));
+      await _showBrowser(context, BeamFileBrowserPage(source: source, onAddFiles: (files) => _addFiles(context, files)));
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.beam.folderUnavailable)));
@@ -56,6 +98,7 @@ class FilesTab extends StatelessWidget {
     return _showBrowser(
       context,
       BeamFileBrowserPage(
+        onAddFiles: (files) => _addFiles(context, files),
         title: t.beam.connectedFolders,
         source: androidBeamDocuments,
         onAuthorizeFolder: (_) async => await pickAndroidBeamFolder() != null,
@@ -112,6 +155,7 @@ class FilesTab extends StatelessWidget {
       await _showBrowser(
         context,
         BeamFileBrowserPage(
+          onAddFiles: (files) => _addFiles(context, files),
           title: choice.label,
           source: androidBeamMedia(kind),
           notice: access == AndroidBeamMediaAccess.partial ? t.beam.limitedMediaAccess : null,
@@ -139,6 +183,7 @@ class FilesTab extends StatelessWidget {
     return _showBrowser(
       context,
       BeamFileBrowserPage(
+        onAddFiles: (files) => _addFiles(context, files),
         title: t.beam.connectedFolders,
         source: iosBeamDocuments,
         onAuthorizeFolder: (folder) async => await pickIosBeamFolder(replacingId: folder?.id) != null,
@@ -191,6 +236,7 @@ class FilesTab extends StatelessWidget {
             await _showBrowser(
               context,
               BeamFileBrowserPage(
+                onAddFiles: (files) => _addFiles(context, files),
                 title: t.beam.photos,
                 source: source,
                 notice: source.isLimited ? t.beam.limitedMediaAccess : null,
@@ -257,6 +303,13 @@ class FilesTab extends StatelessWidget {
           BeamGlassPanel(
             child: Column(
               children: [
+                if (checkPlatformCanReceiveShareIntent())
+                  ListTile(
+                    leading: Icon(Icons.search, color: colors.primary),
+                    title: Text(t.beam.searchFiles),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () async => _searchFiles(context),
+                  ),
                 if (checkPlatformCanReceiveShareIntent())
                   ListTile(
                     leading: Icon(Icons.folder_copy_outlined, color: colors.primary),

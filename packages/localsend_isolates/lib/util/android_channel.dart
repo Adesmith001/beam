@@ -103,6 +103,10 @@ Future<CreatedFileAndroid> createFileAndroid({
   );
 }
 
+/// Removes a document created for a receive that could not be completed.
+Future<bool> deleteIncompleteReceiveAndroid(String uri) async =>
+    await _methodChannel.invokeMethod<bool>('deleteIncompleteReceive', {'uri': uri}) ?? false;
+
 /// Opens an existing document created by [createFileAndroid] for writing and
 /// discards its current content.
 ///

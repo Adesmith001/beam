@@ -8,6 +8,7 @@ import 'package:localsend_app/util/native/channel/android_channel.dart' as andro
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/rust/api/metadata.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:share_handler/share_handler.dart';
 import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 
@@ -75,9 +76,12 @@ class CrossFileConverters {
   }
 
   static Future<CrossFile> convertSharedAttachment(SharedAttachment attachment) async {
-    final file = File(attachment.path);
     final fileName = attachment.path.fileName;
-    final metadata = await readFileMetadata(path: file.path);
+    final support = await getApplicationSupportDirectory();
+    final root = await Directory('${support.path}/beam-shares').create(recursive: true);
+    final staging = await root.createTemp();
+    final file = await File(attachment.path).copy('${staging.path}/$fileName');
+    final metadata = await readFileMetadata(path: attachment.path);
     return CrossFile(
       name: fileName,
       fileType: fileName.guessFileType(),

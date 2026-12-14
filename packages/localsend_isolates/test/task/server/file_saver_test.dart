@@ -75,6 +75,23 @@ void main() {
     expect(existingContent.readAsStringSync(), 'keep');
     expect(existingFile.readAsStringSync(), 'existing');
   });
+
+  test('reserves distinct destinations before concurrent uploads create their files', () async {
+    final reservedPaths = <String>{};
+    final destinations = await Future.wait(
+      List.generate(2, (_) async {
+        final (path, _, _) = await digestFilePathAndPrepareDirectory(
+          parentDirectory: tempDir.path,
+          fileName: 'file.txt',
+          createdDirectories: {},
+          reservedPaths: reservedPaths,
+        );
+        return path;
+      }),
+    );
+
+    expect(destinations.toSet(), {p.join(tempDir.path, 'file.txt'), p.join(tempDir.path, 'file (2).txt')});
+  });
 }
 
 /// The sanitizer lives in the Rust library, which is not loaded in unit tests.

@@ -8,6 +8,7 @@ use futures_util::StreamExt;
 use localsend::http::client::{ClientError, LsHttpClientV2};
 use localsend::http::dto_v2::{PrepareUploadRequestDtoV2, RegisterDtoV2};
 use localsend::http::server::common::save::FileUploadTarget;
+use localsend::http::server::internal::InternalConfig;
 use localsend::http::server::v2::{PrepareUploadDecisionV2, ServerEventV2};
 use localsend::http::server::web::{WebConfig, WebMode};
 use localsend::http::server::{start_with_port, ServerConfigV2, TlsConfig};
@@ -36,6 +37,65 @@ fn generate_identity() -> Identity {
         private_key: cert.private_key_pem,
         fingerprint: cert.fingerprint,
     }
+}
+
+#[tokio::test]
+async fn wrong_certificate_does_not_consume_the_single_use_invitation() {
+    let server = generate_identity();
+    let client = generate_identity();
+    let (stop_tx, stop_rx) = oneshot::channel();
+    let (internal_tx, _internal_rx) = mpsc::channel(1);
+    let (event_tx, _event_rx) = mpsc::channel(1);
+    let handle = start_with_port(
+        0,
+        Some(TlsConfig {
+            cert: server.cert.clone(),
+            private_key: server.private_key,
+        }),
+        ClientInfo {
+            alias: "Inviting peer".to_string(),
+            version: "2.2".to_string(),
+            device_model: None,
+            device_type: None,
+            token: server.fingerprint.clone(),
+        },
+        Some(InternalConfig {
+            show_token: uuid::Uuid::new_v4().to_string(),
+            event_tx: internal_tx,
+        }),
+        Some(ServerConfigV2 {
+            pin: None,
+            verify_checksums: true,
+            event_tx,
+        }),
+        WebConfig::default(),
+        stop_rx,
+    )
+    .await
+    .unwrap();
+    let token = handle.issue_invitation().await.unwrap();
+    let redeem = |fingerprint| {
+        LsHttpClientV2::redeem_invitation(
+            &client.private_key,
+            &client.cert,
+            fingerprint,
+            "127.0.0.1",
+            handle.port(),
+            token,
+            std::time::Duration::from_secs(2),
+        )
+    };
+    assert!(redeem(client.fingerprint.clone()).await.unwrap_err().is_unreachable());
+    assert_eq!(
+        redeem(server.fingerprint.clone()).await.unwrap().alias,
+        "Inviting peer"
+    );
+    assert!(matches!(
+        redeem(server.fingerprint).await,
+        Err(ClientError::StatusCode(_))
+    ));
+    let _ = stop_tx.send(());
+    handle.wait_stopped().await;
 }
 
 struct TestServer {

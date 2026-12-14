@@ -9,8 +9,10 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.media.MediaScannerConnection
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Environment
+import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.Settings
 import android.webkit.MimeTypeMap
@@ -39,6 +41,22 @@ class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
     private val beamFiles by lazy { BeamAndroidFiles(this) }
+    private var nearbyMulticastLock: WifiManager.MulticastLock? = null
+
+    override fun onStart() {
+        super.onStart()
+        val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+        nearbyMulticastLock = wifi?.createMulticastLock("Beam Nearby")?.apply {
+            setReferenceCounted(false)
+            acquire()
+        }
+    }
+
+    override fun onStop() {
+        nearbyMulticastLock?.release()
+        nearbyMulticastLock = null
+        super.onStop()
+    }
 
     /// share_handler drops share intents arriving via onNewIntent while the Dart side
     /// is not subscribed to its media stream yet, which happens when this singleTask
@@ -105,6 +123,12 @@ class MainActivity : FlutterActivity() {
 
                 "createFile" -> handleCreateFile(call, result)
 
+                "deleteIncompleteReceive" -> {
+                    val uri = call.argument<String>("uri")?.let(Uri::parse)
+                    val deleted = uri?.let { runCatching { DocumentsContract.deleteDocument(contentResolver, it) }.getOrDefault(false) }
+                    result.success(deleted == true)
+                }
+
                 "openFileForWriting" -> handleOpenFileForWriting(call, result)
 
                 "scanFile" -> handleScanFile(call, result)
@@ -130,6 +154,12 @@ class MainActivity : FlutterActivity() {
 
                 "getDownloadsDirectory" -> {
                     result.success(getDownloadsDirectory())
+                }
+
+                "availableReceiveBytes" -> {
+                    val path = call.argument<String>("path")
+                    val bytes = path?.let { runCatching { StatFs(it).availableBytes }.getOrNull() }
+                    result.success(bytes)
                 }
 
                 "requestLocalNetworkPermission" -> {
@@ -266,8 +296,14 @@ class MainActivity : FlutterActivity() {
 
             // "wt" is write + truncate: the document is new, unless the provider
             // handed out an existing one instead of creating a second document.
-            val parcelFileDescriptor = contentResolver.openFileDescriptor(documentUri, "wt")
+            val parcelFileDescriptor = try {
+                contentResolver.openFileDescriptor(documentUri, "wt")
+            } catch (error: Exception) {
+                runCatching { DocumentsContract.deleteDocument(contentResolver, documentUri) }
+                throw error
+            }
             if (parcelFileDescriptor == null) {
+                runCatching { DocumentsContract.deleteDocument(contentResolver, documentUri) }
                 result.error("OPEN_FAILED", "The content provider did not return a file descriptor", null)
                 return
             }

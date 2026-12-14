@@ -24,6 +24,16 @@ Future<IosBeamPhotoSource> openIosBeamPhotoLibrary() async {
   return IosBeamPhotoSource._(isLimited: permission == 'limited');
 }
 
+/// Uses an existing Photos grant without displaying a permission dialog.
+Future<IosBeamPhotoSource?> iosBeamPhotoLibraryIfAuthorized() async {
+  final permission = await _channel.invokeMethod<String>('photoAuthorizationStatus');
+  return switch (permission) {
+    'authorized' => IosBeamPhotoSource._(isLimited: false),
+    'limited' => IosBeamPhotoSource._(isLimited: true),
+    _ => null,
+  };
+}
+
 Future<void> manageIosBeamPhotoAccess() => _channel.invokeMethod<void>('managePhotoAccess');
 
 class IosBeamDocumentSource implements BeamFileSource {
@@ -51,6 +61,9 @@ class IosBeamPhotoSource implements BeamFileSource {
   IosBeamPhotoSource._({required this.isLimited});
 
   String? unavailableReason(BeamFileEntry entry) => _unavailableReason(entry) ?? _unavailable[entry.id];
+
+  /// Returns a small local representation without downloading the original.
+  Future<Uint8List?> loadThumbnail(BeamFileEntry entry) => _channel.invokeMethod<Uint8List>('photoThumbnail', entry.id);
 
   @override
   Future<List<BeamFileEntry>> list({String? directoryId}) async {

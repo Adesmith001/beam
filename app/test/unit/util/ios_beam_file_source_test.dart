@@ -12,6 +12,47 @@ void main() {
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+  test('search obtains existing limited Photos access without calling the permission prompt', () async {
+    String? permission;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'photoAuthorizationStatus');
+      expect(call.arguments, isNull);
+      return permission;
+    });
+
+    expect(await iosBeamPhotoLibraryIfAuthorized(), isNull);
+    permission = 'limited';
+    expect((await iosBeamPhotoLibraryIfAuthorized())?.isLimited, isTrue);
+    permission = 'authorized';
+    expect((await iosBeamPhotoLibraryIfAuthorized())?.isLimited, isFalse);
+  });
+
+  test('loads local thumbnail bytes only when requested', () async {
+    final thumbnail = Uint8List.fromList([1, 2, 3]);
+    final calls = <String>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call.method);
+      switch (call.method) {
+        case 'photoAuthorizationStatus':
+          return 'authorized';
+        case 'listPhotos':
+          return [
+            {'id': 'local', 'name': 'Photo.heic', 'isDirectory': false},
+            {'id': 'remote', 'name': 'Video.mov', 'isDirectory': false},
+          ];
+        case 'photoThumbnail':
+          return call.arguments == 'local' ? thumbnail : null;
+      }
+      throw MissingPluginException(call.method);
+    });
+
+    final photos = (await iosBeamPhotoLibraryIfAuthorized())!;
+    final entries = await photos.list();
+    expect(calls, ['photoAuthorizationStatus', 'listPhotos']);
+    expect(await photos.loadThumbnail(entries.first), thumbnail);
+    expect(await photos.loadThumbnail(entries.last), isNull);
+  });
+
   test('keeps saved folders as opaque IDs and sends a staged original under its provider name', () async {
     final cache = await Directory.systemTemp.createTemp('beam-ios-test');
     addTearDown(() => cache.delete(recursive: true));

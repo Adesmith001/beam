@@ -1,5 +1,6 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:localsend_app/model/beam_file_source.dart';
 import 'package:localsend_app/util/native/android_beam_file_source.dart';
 
 void main() {
@@ -65,5 +66,42 @@ void main() {
     });
 
     expect(await pickAndroidBeamVisualMedia(), isEmpty);
+  });
+
+  test('loads thumbnail bytes for an available MediaStore photo and video', () async {
+    final bytes = Uint8List.fromList([10, 20, 30]);
+    final sources = [
+      (AndroidBeamMediaKind.photos, 'content://media/external_primary/images/media/10'),
+      (AndroidBeamMediaKind.videos, 'content://media/1234-5678/video/media/20'),
+    ];
+    for (final (kind, uri) in sources) {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, 'loadBeamMediaThumbnail');
+        expect(call.arguments, {'kind': kind.name, 'uri': uri});
+        return bytes;
+      });
+      final entry = BeamFileEntry(id: uri, name: 'media', isDirectory: false);
+      expect(await loadAndroidBeamThumbnail(androidBeamMedia(kind), entry), bytes);
+    }
+  });
+
+  test('ignores other sources, picker URIs, and unavailable MediaStore entries', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async => fail('Unexpected call for an ineligible thumbnail'));
+    const photo = BeamFileEntry(id: 'content://media/external_primary/images/media/10', name: 'photo', isDirectory: false);
+    const picker = BeamFileEntry(id: 'content://media/picker/0/cloud/media/10', name: 'cloud photo', isDirectory: false);
+    const unavailable = BeamFileEntry(id: 'content://media/external_primary/images/media/20', name: 'photo', isDirectory: false, isAvailable: false);
+    final photos = androidBeamMedia(AndroidBeamMediaKind.photos);
+
+    expect(await loadAndroidBeamThumbnail(androidBeamDocuments, photo), isNull);
+    expect(await loadAndroidBeamThumbnail(androidBeamMedia(AndroidBeamMediaKind.audio), photo), isNull);
+    expect(await loadAndroidBeamThumbnail(photos, picker), isNull);
+    expect(await loadAndroidBeamThumbnail(photos, unavailable), isNull);
+  });
+
+  test('a thumbnail becomes unavailable after MediaStore access is revoked', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async => throw PlatformException(code: 'PERMISSION_DENIED'));
+    const photo = BeamFileEntry(id: 'content://media/external_primary/images/media/10', name: 'photo', isDirectory: false);
+
+    expect(await loadAndroidBeamThumbnail(androidBeamMedia(AndroidBeamMediaKind.photos), photo), isNull);
   });
 }

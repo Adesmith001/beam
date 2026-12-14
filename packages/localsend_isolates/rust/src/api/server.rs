@@ -147,6 +147,80 @@ impl ServerInstance {
 /// binding again.
 static RUNNING_SERVER: Mutex<Option<Arc<ServerInstance>>> = Mutex::const_new(None);
 
+pub struct RsBeamInvitation {
+    pub token: String,
+    pub hosts: Vec<String>,
+    pub port: u16,
+    pub lifetime_seconds: u32,
+}
+
+pub async fn issue_beam_invitation() -> Option<RsBeamInvitation> {
+    let instance = RUNNING_SERVER.lock().await.clone()?;
+    let hosts: Vec<_> = instance
+        .handle
+        .local_addresses()
+        .into_iter()
+        .map(|address| address.ip().to_string())
+        .collect();
+    if hosts.is_empty() {
+        return None;
+    }
+    Some(RsBeamInvitation {
+        token: instance.handle.issue_invitation().await?.to_string(),
+        hosts,
+        port: instance.handle.port(),
+        lifetime_seconds: localsend::http::server::INVITATION_LIFETIME.as_secs() as u32,
+    })
+}
+
+pub async fn revoke_beam_invitation(token: String) {
+    let instance = RUNNING_SERVER.lock().await.clone();
+    if let (Some(instance), Ok(token)) = (instance, uuid::Uuid::parse_str(&token)) {
+        instance.handle.revoke_invitation(token).await;
+    }
+}
+
+pub struct RsBeamPeer {
+    pub alias: String,
+    pub version: String,
+    pub device_model: Option<String>,
+    pub device_type: Option<DeviceType>,
+    pub download: bool,
+}
+
+pub async fn redeem_beam_invitation(
+    private_key: String,
+    cert: String,
+    fingerprint: String,
+    host: String,
+    port: u16,
+    token: String,
+) -> anyhow::Result<RsBeamPeer> {
+    let host = host.parse::<std::net::IpAddr>()?.to_canonical();
+    anyhow::ensure!(
+        !host.is_loopback() && !host.is_unspecified() && !host.is_multicast(),
+        "Invitation address must identify a peer"
+    );
+    let token = uuid::Uuid::parse_str(&token)?;
+    let info = localsend::http::client::LsHttpClientV2::redeem_invitation(
+        &private_key,
+        &cert,
+        fingerprint,
+        &host.to_string(),
+        port,
+        token,
+        std::time::Duration::from_secs(5),
+    )
+    .await?;
+    Ok(RsBeamPeer {
+        alias: info.alias,
+        version: info.version,
+        device_model: info.device_model,
+        device_type: info.device_type,
+        download: info.download,
+    })
+}
+
 /// Configuration for the pages served to browsers. Always part of the server
 /// configuration: even with web share disabled ([WebMode::Disabled]), the
 /// server serves the 403 page at `/`.
@@ -709,7 +783,7 @@ fn resolve_upload_target(
     progress_tx: mpsc::Sender<u64>,
 ) -> anyhow::Result<FileUploadTarget> {
     match (path, file_descriptor) {
-        (Some(path), None) => Ok(FileUploadTarget::Path {
+        (Some(path), None) => Ok(FileUploadTarget::NewPath {
             path: path.into(),
             result_tx,
             progress_tx: Some(progress_tx),

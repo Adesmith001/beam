@@ -99,7 +99,7 @@ async fn start_test_server_with_verification(
                             Some(dir) => {
                                 let path = dir.join(&file_id);
                                 let (result_tx, result_rx) = oneshot::channel();
-                                let _ = target_tx.send(FileUploadTarget::Path {
+                                let _ = target_tx.send(FileUploadTarget::NewPath {
                                     path: path.clone(),
                                     result_tx,
                                     progress_tx: None,
@@ -646,6 +646,10 @@ async fn test_upload_retry_reuses_the_same_path() {
     .await;
     assert_status(result, 422);
 
+    let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
+    assert!(entries.next_entry().await.unwrap().is_none());
+    drop(entries);
+
     upload_bytes(
         &client,
         server.port,
@@ -657,7 +661,7 @@ async fn test_upload_retry_reuses_the_same_path() {
     .await
     .unwrap();
 
-    // The corrupted attempt has been overwritten, not kept as a second file.
+    // Only the verified retry is published.
     let mut entries = tokio::fs::read_dir(&save_dir).await.unwrap();
     let mut file_names = Vec::new();
     while let Some(entry) = entries.next_entry().await.unwrap() {
@@ -670,6 +674,43 @@ async fn test_upload_retry_reuses_the_same_path() {
     );
 
     tokio::fs::remove_dir_all(&save_dir).await.unwrap();
+}
+
+#[tokio::test]
+async fn test_receive_does_not_replace_a_file_at_the_destination() {
+    let directory = tempfile::tempdir().unwrap();
+    let destination = directory.path().join("file-a");
+    let server = start_test_server(None, true, Some(directory.path().to_owned())).await;
+    let client = LsHttpClientV2::try_new_without_cert().unwrap();
+    let file = file_dto("file-a", "a.bin", 5);
+    let response = client
+        .prepare_upload(
+            ProtocolType::Http,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+    tokio::fs::write(&destination, b"keep this").await.unwrap();
+
+    let result = upload_bytes(
+        &client,
+        server.port,
+        &response.session_id,
+        "file-a",
+        &response.files["file-a"],
+        b"hello",
+    )
+    .await;
+    assert_status(result, 500);
+    assert_eq!(tokio::fs::read(&destination).await.unwrap(), b"keep this");
+    assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
 }
 
 #[tokio::test]

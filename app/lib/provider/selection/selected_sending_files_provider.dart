@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:convert' show jsonDecode, utf8;
 import 'dart:io';
 import 'dart:typed_data';
@@ -15,6 +16,7 @@ import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:share_handler/share_handler.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 final _logger = Logger('SelectedSendingFiles');
@@ -22,13 +24,57 @@ const _uuid = Uuid();
 
 /// Manages files selected for sending.
 /// Will stay alive even after a session has been completed to send the same files to another device.
-final selectedSendingFilesProvider = ReduxProvider<SelectedSendingFilesNotifier, List<CrossFile>>((ref) {
-  return SelectedSendingFilesNotifier();
-});
+final selectionPreferencesProvider = Provider<SharedPreferences?>((ref) => null);
+const _basketKey = 'beam.sendingBasket';
+
+/// Refena dispatches provider change callbacks only with an attached observer.
+class SelectionPersistenceObserver extends RefenaObserver {
+  @override
+  void handleEvent(RefenaEvent event) {}
+}
+
+final selectedSendingFilesProvider = ReduxProvider<SelectedSendingFilesNotifier, List<CrossFile>>(
+  (ref) => SelectedSendingFilesNotifier(ref.read(selectionPreferencesProvider)),
+  onChanged: (_, files, ref) {
+    final preferences = ref.read(selectionPreferencesProvider);
+    if (preferences != null) {
+      unawaited(_saveBasket(preferences, files));
+    }
+  },
+);
+
+Future<void> _saveBasket(SharedPreferences preferences, List<CrossFile> files) async {
+  try {
+    await preferences.setStringList(_basketKey, [
+      for (final file in files)
+        if (file.path != null || file.fileType == FileType.text) file.copyWith(asset: null, thumbnail: null).serialize(),
+    ]);
+  } catch (error) {
+    _logger.warning('Could not save sending basket', error);
+  }
+}
 
 class SelectedSendingFilesNotifier extends ReduxNotifier<List<CrossFile>> {
+  SelectedSendingFilesNotifier([this.preferences]);
+
+  final SharedPreferences? preferences;
+
   @override
-  List<CrossFile> init() => [];
+  List<CrossFile> init() {
+    final files = <CrossFile>[];
+    for (final saved in preferences?.getStringList(_basketKey) ?? const <String>[]) {
+      try {
+        final file = CrossFileMapper.deserialize(saved);
+        final path = file.path;
+        if (path == null || path.startsWith('content://') || File(path).existsSync()) {
+          files.add(file);
+        }
+      } catch (error) {
+        _logger.warning('Could not restore a sending basket item', error);
+      }
+    }
+    return files;
+  }
 }
 
 /// Adds a message.

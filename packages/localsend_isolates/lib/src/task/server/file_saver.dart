@@ -46,6 +46,7 @@ Future<FileSaveTarget> prepareFileSaveTarget({
   required String fileName,
   required bool saveToGallery,
   required Set<String> createdDirectories,
+  required Set<String> reservedPaths,
   int? androidSdkInt,
 }) async {
   final parentDirectory = saveToGallery ? cacheDirectory : destinationDirectory;
@@ -54,6 +55,7 @@ Future<FileSaveTarget> prepareFileSaveTarget({
     parentDirectory: parentDirectory,
     fileName: fileName,
     createdDirectories: createdDirectories,
+    reservedPaths: reservedPaths,
   );
 
   // When saveToGallery is enabled, the cache directory is used so SAF is not needed
@@ -129,6 +131,7 @@ Future<(bool, String?)> saveCachedFileToGallery({
   required String fileName,
   required bool isImage,
   required Set<String> createdDirectories,
+  required Set<String> reservedPaths,
 }) async {
   try {
     isImage ? await Gal.putImage(cachedPath) : await Gal.putVideo(cachedPath);
@@ -139,10 +142,27 @@ Future<(bool, String?)> saveCachedFileToGallery({
       parentDirectory: destinationDirectory,
       fileName: fileName,
       createdDirectories: createdDirectories,
+      reservedPaths: reservedPaths,
     );
 
     _logger.info('Moving file from $cachedPath to $fallbackPath');
-    await File(cachedPath).rename(fallbackPath);
+    final cacheFile = File(cachedPath);
+    try {
+      await cacheFile.rename(fallbackPath);
+    } on FileSystemException {
+      final staging = await Directory(p.dirname(fallbackPath)).createTemp('.beam-');
+      try {
+        final copy = await cacheFile.copy(p.join(staging.path, 'received.part'));
+        await copy.rename(fallbackPath);
+      } finally {
+        await staging.delete(recursive: true);
+      }
+      try {
+        await cacheFile.delete();
+      } on FileSystemException catch (e) {
+        _logger.warning('Could not delete cached file after moving it', e);
+      }
+    }
     return (false, fallbackPath);
   }
 
@@ -198,6 +218,7 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   required String parentDirectory,
   required String fileName,
   required Set<String> createdDirectories,
+  Set<String>? reservedPaths,
 }) async {
   final components = sanitizeRelativeName(fileName);
   fileName = components.join('/');
@@ -237,14 +258,26 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   // or is on a drive that is no longer mounted. This also creates the
   // sub-directories of a folder transfer. Errors are propagated so that the
   // caller fails the upload instead of writing to a path that cannot be opened.
-  Directory(dir).createSync(recursive: true);
+  var current = await Directory(parentDirectory).create(recursive: true);
+  for (final name in components.take(components.length - 1)) {
+    final child = p.join(current.path, name);
+    final type = await FileSystemEntity.type(child, followLinks: false);
+    if (type == FileSystemEntityType.notFound) {
+      current = await Directory(child).create();
+    } else if (type == FileSystemEntityType.directory) {
+      current = Directory(child);
+    } else {
+      throw FileSystemException('Cannot use receive subdirectory', child);
+    }
+  }
 
   String destinationPath;
   int counter = 1;
   do {
     destinationPath = counter == 1 ? p.join(dir, actualFileName) : p.join(dir, actualFileName.withCount(counter));
     counter++;
-  } while (await FileSystemEntity.type(destinationPath, followLinks: false) != FileSystemEntityType.notFound);
+  } while (await FileSystemEntity.type(destinationPath, followLinks: false) != FileSystemEntityType.notFound ||
+      !(reservedPaths?.add(Platform.isWindows ? destinationPath.toLowerCase() : destinationPath) ?? true));
   return (destinationPath, null, p.basename(destinationPath));
 }
 

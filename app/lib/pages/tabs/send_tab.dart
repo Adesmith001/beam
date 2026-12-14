@@ -20,10 +20,10 @@ import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/big_button.dart';
 import 'package:localsend_app/widget/custom_icon_button.dart';
 import 'package:localsend_app/widget/dialogs/add_file_dialog.dart';
+import 'package:localsend_app/widget/dialogs/beam_connection_dialog.dart';
 import 'package:localsend_app/widget/dialogs/send_mode_help_dialog.dart';
 import 'package:localsend_app/widget/file_thumbnail.dart';
 import 'package:localsend_app/widget/list_tile/device_list_tile.dart';
-import 'package:localsend_app/widget/list_tile/device_placeholder_list_tile.dart';
 import 'package:localsend_app/widget/opacity_slideshow.dart';
 import 'package:localsend_app/widget/responsive_builder.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
@@ -189,6 +189,18 @@ class SendTab extends StatelessWidget {
                   ),
                 ),
                 Tooltip(
+                  message: t.beam.connectWithQr,
+                  child: CustomIconButton(
+                    onPressed: () async {
+                      final peer = await showDialog<Device>(context: context, builder: (_) => const BeamConnectionDialog());
+                      if (peer != null && context.mounted) {
+                        await vm.onTapDevice(context, peer);
+                      }
+                    },
+                    child: const Icon(Icons.qr_code),
+                  ),
+                ),
+                Tooltip(
                   message: t.dialogs.favoriteDialog.title,
                   child: CustomIconButton(
                     onPressed: () async => await vm.onTapFavorite(context),
@@ -201,11 +213,18 @@ class SendTab extends StatelessWidget {
               ],
             ),
             if (vm.nearbyDevices.isEmpty)
-              const Padding(
-                padding: EdgeInsets.only(bottom: 10, left: _horizontalPadding, right: _horizontalPadding),
-                child: Opacity(
-                  opacity: 0.3,
-                  child: DevicePlaceholderListTile(),
+              ListTile(
+                leading: const Icon(Icons.wifi_find),
+                title: Text(t.beam.nearbyEmpty),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(t.beam.nearbyRecovery),
+                    TextButton(
+                      onPressed: () async => vm.onTapAddress(context),
+                      child: Text(t.beam.enterIpAddress),
+                    ),
+                  ],
                 ),
               ),
             ...vm.nearbyDevices.map((device) {

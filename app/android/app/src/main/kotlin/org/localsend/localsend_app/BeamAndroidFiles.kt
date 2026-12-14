@@ -7,6 +7,7 @@ import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.ext.SdkExtensions
@@ -14,9 +15,11 @@ import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.util.Size
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.FileNotFoundException
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.Executors
 
 private const val REQUEST_BEAM_FOLDER = 4104
@@ -42,6 +45,25 @@ internal class BeamAndroidFiles(private val activity: Activity) {
             "pickBeamVisualMedia" -> launchPicker(result, ::launchVisualPicker)
             "listBeamDocuments" -> query(result) { listDocuments(call.argument("directoryId")) }
             "listBeamMedia" -> query(result) { listMedia(MediaKind.fromCall(call)) }
+            "loadBeamMediaThumbnail" -> query(result) {
+                val kind = MediaKind.fromCall(call)
+                val uri = contentUri(requireNotNull(call.argument("uri")))
+                val parts = uri.pathSegments
+                val collection = if (kind == MediaKind.PHOTOS) "images" else "video"
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || kind == MediaKind.AUDIO ||
+                    accessFor(kind) == "denied" || uri.authority != "media" ||
+                    parts.size != 4 || parts[1] != collection || parts[2] != "media" ||
+                    parts[3].toLongOrNull() == null
+                ) null else {
+                    val image = resolver.loadThumbnail(uri, Size(256, 256), null)
+                    try {
+                        val output = ByteArrayOutputStream()
+                        if (image.compress(Bitmap.CompressFormat.JPEG, 80, output)) output.toByteArray() else null
+                    } finally {
+                        image.recycle()
+                    }
+                }
+            }
             "getBeamMediaAccess" -> reply(result) { result.success(accessFor(MediaKind.fromCall(call))) }
             "requestBeamMediaAccess" -> reply(result) { requestMediaAccess(MediaKind.fromCall(call), result) }
             "beamContentSize" -> query(result) { contentSize(contentUri(requireNotNull(call.argument("uri")))) }

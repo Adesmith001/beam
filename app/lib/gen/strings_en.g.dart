@@ -84,6 +84,52 @@ class Translations$beam$en {
 
   // Translations
 
+  /// en: 'No nearby devices found'
+  String get nearbyEmpty => 'No nearby devices found';
+
+  /// en: 'Open Beam or LocalSend on the other device. Use the same Wi-Fi network or a hotspot that allows devices to communicate. If discovery still fails, enter the receiver’s IP address.'
+  String get nearbyRecovery =>
+      'Open Beam or LocalSend on the other device. Use the same Wi-Fi network or a hotspot that allows devices to communicate. If discovery still fails, enter the receiver’s IP address.';
+
+  /// en: 'Enter IP address'
+  String get enterIpAddress => 'Enter IP address';
+
+  /// en: 'Connect with QR'
+  String get connectWithQr => 'Connect with QR';
+
+  /// en: 'Show my QR code'
+  String get showConnectionQr => 'Show my QR code';
+
+  /// en: 'Scan QR code'
+  String get scanConnectionQr => 'Scan QR code';
+
+  /// en: 'Paste a Beam invitation'
+  String get connectionInvitation => 'Paste a Beam invitation';
+
+  /// en: 'This is not a valid Beam invitation.'
+  String get connectionInvitationInvalid => 'This is not a valid Beam invitation.';
+
+  /// en: 'Could not verify this invitation. Check the network and ask for a new QR code.'
+  String get connectionInvitationFailed => 'Could not verify this invitation. Check the network and ask for a new QR code.';
+
+  /// en: 'Start receiving with encryption enabled on a local network to show your QR code.'
+  String get connectionInvitationUnavailable => 'Start receiving with encryption enabled on a local network to show your QR code.';
+
+  /// en: 'This invitation expires after two minutes and can be used once.'
+  String get connectionInvitationExpiry => 'This invitation expires after two minutes and can be used once.';
+
+  /// en: 'Invitation expired'
+  String get connectionInvitationExpired => 'Invitation expired';
+
+  /// en: 'Connect to {name}?'
+  String confirmConnectionPeer({required Object name}) => 'Connect to ${name}?';
+
+  /// en: 'Camera unavailable. Allow camera access in settings or paste the invitation.'
+  String get cameraUnavailable => 'Camera unavailable. Allow camera access in settings or paste the invitation.';
+
+  /// en: 'There isn’t enough space for the selected files. Choose a different destination or deselect some files.'
+  String get receiveStorageFull => 'There isn’t enough space for the selected files. Choose a different destination or deselect some files.';
+
   /// en: 'Nearby'
   String get nearby => 'Nearby';
 
@@ -164,6 +210,117 @@ class Translations$beam$en {
 
   /// en: 'The system Photos picker requires iOS 14 or later.'
   String get photoPickerVersion => 'The system Photos picker requires iOS 14 or later.';
+
+  /// en: 'Search files'
+  String get searchFiles => 'Search files';
+
+  /// en: 'Name, extension, or folder'
+  String get searchHint => 'Name, extension, or folder';
+
+  /// en: 'All files'
+  String get allFiles => 'All files';
+
+  /// en: 'Favorites'
+  String get favorites => 'Favorites';
+
+  /// en: 'Recents'
+  String get recents => 'Recents';
+
+  /// en: 'Documents'
+  String get documents => 'Documents';
+
+  /// en: 'Archives'
+  String get archives => 'Archives';
+
+  /// en: 'Other files'
+  String get otherFiles => 'Other files';
+
+  /// en: 'No matching files.'
+  String get noMatchingFiles => 'No matching files.';
+
+  /// en: 'Some locations could not be read.'
+  String get unavailableSources => 'Some locations could not be read.';
+
+  /// en: 'Search is limited to the files indexed so far.'
+  String get indexLimit => 'Search is limited to the files indexed so far.';
+
+  /// en: 'Refresh search'
+  String get refreshSearch => 'Refresh search';
+
+  /// en: 'Clear search cache'
+  String get clearCachedSearch => 'Clear search cache';
+
+  /// en: 'Add to favorites'
+  String get addToFavorites => 'Add to favorites';
+
+  /// en: 'Remove from favorites'
+  String get removeFromFavorites => 'Remove from favorites';
+
+  /// en: 'List view'
+  String get layoutList => 'List view';
+
+  /// en: 'Grid view'
+  String get layoutGrid => 'Grid view';
+
+  /// en: 'Gallery view'
+  String get layoutGallery => 'Gallery view';
+
+  /// en: 'Sort by name'
+  String get sortName => 'Sort by name';
+
+  /// en: 'Sort by size'
+  String get sortSize => 'Sort by size';
+
+  /// en: 'Sort by date modified'
+  String get sortModified => 'Sort by date modified';
+
+  /// en: 'Sort by type'
+  String get sortType => 'Sort by type';
+
+  /// en: 'Descending order'
+  String get sortDescending => 'Descending order';
+
+  /// en: 'File options'
+  String get fileOptions => 'File options';
+
+  /// en: 'File details'
+  String get fileDetails => 'File details';
+
+  /// en: 'New folder'
+  String get createFolder => 'New folder';
+
+  /// en: 'Folder name'
+  String get folderName => 'Folder name';
+
+  /// en: 'Name'
+  String get fileName => 'Name';
+
+  /// en: 'Rename'
+  String get rename => 'Rename';
+
+  /// en: 'Move'
+  String get move => 'Move';
+
+  /// en: 'Choose a destination'
+  String get chooseDestination => 'Choose a destination';
+
+  /// en: 'Delete “{name}” from Beam files?'
+  String confirmDelete({required Object name}) => 'Delete “${name}” from Beam files?';
+
+  /// en: 'Could not complete the file action. Check that the item is still available and the name is free.'
+  String get operationFailed => 'Could not complete the file action. Check that the item is still available and the name is free.';
+
+  /// en: 'Select multiple'
+  String get selectMultiple => 'Select multiple';
+
+  /// en: 'Add selected ({count})'
+  String addSelected({required Object count}) => 'Add selected (${count})';
+
+  /// en: 'Add folder to selection'
+  String get addFolder => 'Add folder to selection';
+
+  /// en: 'Could not add this selection. Check for unavailable files, conflicting names, or empty folders.'
+  String get folderSelectionFailed => 'Could not add this selection. Check for unavailable files, conflicting names, or empty folders.';
 }
 
 // Path: general
