@@ -4,6 +4,15 @@ Beam is an offline-first file manager and local file-sharing app for Android and
 
 Push each completed Beam chunk to `development`. Pull requests into `main` use a merge commit after the required **Beam CI** check passes.
 
+### Mobile debug builds
+
+Run these commands from `app/` with the toolchains pinned in `.fvmrc` and `rust-toolchain.toml`.
+
+- **Android** — Set up the Android SDK and JDK 21. Run `fvm flutter build apk --debug --target-platform android-arm64` for a debug-signed APK or `fvm flutter run` with a connected Android device. The debug application ID is `com.adesmith001.beam.debug`.
+- **iOS** — On macOS, run `fvm flutter build ios --debug --no-codesign` to produce an unsigned device build. To run on an iPhone, open `ios/Runner.xcworkspace` and select your Apple Development team under Signing & Capabilities for both Runner and ShareExtension. Register `com.adesmith001.beam`, `com.adesmith001.beam.ShareExtension`, and the shared group `group.com.adesmith001.beam` on that team. The Runner provisioning profile must cover the entitlements in `ios/Runner/Runner.entitlements`, including the multicast entitlement used for LocalSend discovery. [Flutter iOS build and signing](https://docs.flutter.dev/deployment/ios), [Apple app groups](https://developer.apple.com/documentation/xcode/configuring-app-groups), [Apple local network privacy](https://developer.apple.com/documentation/technotes/tn3179-understanding-local-network-privacy).
+
+GitHub Actions uploads the Android debug APK and unsigned iOS app under each successful CI run. For the device baseline, install Beam alongside LocalSend on an Android phone and an iPhone. On a shared reachable Wi-Fi network, open Files in Beam, select a file, and send to LocalSend on the other phone. Repeat with the platforms reversed, then send from LocalSend to Beam on each platform. Check the received file contents and that the file opens from history.
+
 ## LocalSend upstream documentation
 
 [![CI status][ci-badge]][ci-workflow]
