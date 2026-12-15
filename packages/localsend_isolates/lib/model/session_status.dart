@@ -6,6 +6,7 @@ enum SessionStatus {
   declined, // receiver declined the request (end of session)
   tooManyAttempts, // receiver declined the request (end of session)
   sending, // files are being sent
+  paused, // a Beam send stopped without canceling its receiver checkpoint
   finished, // all files sent (end of session)
   finishedWithErrors, // finished but some files could not be sent (end of session)
   canceledBySender, // cancellation by sender  (end of session)

@@ -596,6 +596,8 @@ extension on SessionStatus {
         return t.sendPage.tooManyAttempts;
       case SessionStatus.sending:
         return null;
+      case SessionStatus.paused:
+        return t.beam.paused;
       case SessionStatus.finished:
         return t.general.finished;
       case SessionStatus.finishedWithErrors:

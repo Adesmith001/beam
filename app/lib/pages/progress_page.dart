@@ -99,7 +99,8 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
       if (ref.read(settingsProvider).autoFinish) {
         _finishTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
           // an empty iterable (session already removed) also counts as finished
-          final finished = ref.read(fileTransferProvider).getStatuses(widget.sessionId).isFinishedOrSkipped;
+          final paused = ref.read(sendProvider)[widget.sessionId]?.status == SessionStatus.paused;
+          final finished = !paused && ref.read(fileTransferProvider).getStatuses(widget.sessionId).isFinishedOrSkipped;
           if (finished) {
             if (_finishCounter == 1) {
               timer.cancel();
@@ -140,7 +141,8 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
     final receiveSession = ref.read(serverProvider.select((s) => s?.session));
     final sendSession = ref.read(sendProvider)[widget.sessionId];
     final SessionStatus? status = receiveSession?.status ?? sendSession?.status;
-    final keepSession = !closeSession && (status == SessionStatus.sending || status == SessionStatus.finishedWithErrors);
+    final keepSession =
+        status == SessionStatus.paused || (!closeSession && (status == SessionStatus.sending || status == SessionStatus.finishedWithErrors));
     final result = status == null || keepSession || await _askCancelConfirmation(status);
 
     if (result && mounted) {
@@ -529,6 +531,15 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                                 icon: const Icon(Icons.info),
                                 label: Text(_advanced ? t.general.hide : t.general.advanced),
                               ),
+                              if (sendSession != null &&
+                                  (ref.notifier(sendProvider).canPauseSession(widget.sessionId) || status == SessionStatus.paused))
+                                TextButton.icon(
+                                  onPressed: status == SessionStatus.paused
+                                      ? () => ref.notifier(sendProvider).resumeSession(widget.sessionId)
+                                      : () => ref.notifier(sendProvider).pauseSession(widget.sessionId),
+                                  icon: Icon(status == SessionStatus.paused ? Icons.play_arrow : Icons.pause),
+                                  label: Text(status == SessionStatus.paused ? t.beam.resume : t.beam.pause),
+                                ),
                               TextButton.icon(
                                 style: TextButton.styleFrom(foregroundColor: Theme.of(context).colorScheme.onSurface),
                                 onPressed: () => _exit(closeSession: true),
@@ -600,6 +611,8 @@ extension on SessionStatus {
         return t.general.finished;
       case SessionStatus.finishedWithErrors:
         return t.progressPage.total.title.finishedError;
+      case SessionStatus.paused:
+        return t.beam.paused;
       case SessionStatus.canceledBySender:
         return t.progressPage.total.title.canceledSender;
       case SessionStatus.canceledByReceiver:

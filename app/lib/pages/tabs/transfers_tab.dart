@@ -52,7 +52,10 @@ class TransfersTab extends StatelessWidget {
                     sending: true,
                     status: session.status,
                     canResume: canResumeSend(session),
-                    error: session.errorMessage ?? (session.files.values.map((file) => file.errorMessage).whereType<String>().firstOrNull),
+                    canPause: context.ref.notifier(sendProvider).canPauseSession(session.sessionId),
+                    error: session.status == SessionStatus.paused
+                        ? null
+                        : session.errorMessage ?? (session.files.values.map((file) => file.errorMessage).whereType<String>().firstOrNull),
                     progress: _progress(
                       progress,
                       session.sessionId,
@@ -126,6 +129,7 @@ class _TransferTile extends StatelessWidget {
   final bool sending;
   final SessionStatus status;
   final bool canResume;
+  final bool canPause;
   final String? error;
   final double? progress;
 
@@ -136,6 +140,7 @@ class _TransferTile extends StatelessWidget {
     required this.sending,
     required this.status,
     this.canResume = false,
+    this.canPause = false,
     this.error,
     required this.progress,
   });
@@ -145,6 +150,7 @@ class _TransferTile extends StatelessWidget {
     final statusText = switch (status) {
       SessionStatus.waiting => t.sendPage.waiting,
       SessionStatus.sending => title,
+      SessionStatus.paused => t.beam.paused,
       SessionStatus.finished => t.general.finished,
       SessionStatus.finishedWithErrors => t.progressPage.total.title.finishedError,
       SessionStatus.canceledBySender => t.progressPage.total.title.canceledSender,
@@ -164,11 +170,32 @@ class _TransferTile extends StatelessWidget {
           if (progress != null) LinearProgressIndicator(value: progress!.clamp(0, 1), semanticsLabel: statusText),
         ],
       ),
-      trailing: canResume
+      trailing: status == SessionStatus.paused
+          ? Wrap(
+              children: [
+                IconButton(
+                  tooltip: t.beam.resume,
+                  icon: const Icon(Icons.play_arrow),
+                  onPressed: () => context.ref.notifier(sendProvider).resumeSession(sessionId),
+                ),
+                IconButton(
+                  tooltip: t.general.cancel,
+                  icon: const Icon(Icons.close),
+                  onPressed: () => context.ref.notifier(sendProvider).cancelSession(sessionId),
+                ),
+              ],
+            )
+          : canResume
           ? IconButton(
-              tooltip: t.beam.retry,
+              tooltip: status == SessionStatus.paused ? t.beam.resume : t.beam.retry,
               icon: const Icon(Icons.refresh),
               onPressed: () => context.ref.notifier(sendProvider).resumeSession(sessionId),
+            )
+          : canPause
+          ? IconButton(
+              tooltip: t.beam.pause,
+              icon: const Icon(Icons.pause),
+              onPressed: () => context.ref.notifier(sendProvider).pauseSession(sessionId),
             )
           : null,
       onTap: status == SessionStatus.waiting

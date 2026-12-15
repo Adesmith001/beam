@@ -11,8 +11,8 @@ import 'package:localsend_app/model/state/settings_state.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
-import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/send_history_store.dart';
+import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
@@ -74,6 +74,7 @@ class _HttpClient extends Fake implements RsHttpClient {
   final prepareUploadCalled = Completer<void>();
   final canceledSessions = <String>[];
   int prepareCalls = 0;
+  int busyResponses = 0;
   PrepareUploadRequestDto? payload;
   String? beamTransferId;
 
@@ -98,6 +99,10 @@ class _HttpClient extends Fake implements RsHttpClient {
     this.payload = payload;
     prepareCalls++;
     if (!prepareUploadCalled.isCompleted) prepareUploadCalled.complete();
+    if (busyResponses > 0) {
+      busyResponses--;
+      throw const RsHttpClientError.statusCode(status: 409, message: null);
+    }
     return prepareUploadResponse.future;
   }
 
@@ -314,6 +319,17 @@ void main() {
     final saved = preferences.getStringList(SendHistoryStore.key)!.single;
     expect(saved, isNot(contains('/private/report.txt')));
     expect(saved, isNot(contains('secret-token')));
+    expect(canResumeSend(session.copyWith(status: SessionStatus.paused)), isTrue);
+    expect(canResumeSend(session.copyWith(status: SessionStatus.finishedWithErrors)), isFalse);
+    expect(
+      canResumeSend(
+        session.copyWith(
+          status: SessionStatus.paused,
+          files: {'file': session.files['file']!.copyWith(path: null, bytes: null)},
+        ),
+      ),
+      isFalse,
+    );
   });
 
   test('queued send can be removed before it contacts a receiver', () async {
@@ -464,7 +480,7 @@ void main() {
         errorMessage: null,
       ),
     });
-    final client = _HttpClient(beamSupported: true);
+    final client = _HttpClient(beamSupported: true)..busyResponses = 1;
     final ref = RefenaContainer(
       overrides: [
         sendRecoveryPreferencesProvider.overrideWithValue(preferences),
@@ -491,6 +507,7 @@ void main() {
       ),
     );
     await retry;
+    expect(client.prepareCalls, 2);
   });
 }
 
