@@ -114,6 +114,26 @@ impl Checkpoint {
         (self.journal.chunks.len() as u64 * CHUNK_SIZE as u64).min(self.journal.total_size)
     }
 
+    /// Digest of the verified prefix, used by the sender to detect a changed
+    /// source before it transmits the remaining bytes.
+    pub fn verified_prefix_sha256(&mut self) -> Result<String> {
+        self.part.seek(SeekFrom::Start(0))?;
+        let mut hasher = Sha256::new();
+        let mut remaining = self.verified_offset();
+        let mut buffer = [0_u8; 64 * 1024];
+        while remaining != 0 {
+            let take = remaining.min(buffer.len() as u64) as usize;
+            let count = self.part.read(&mut buffer[..take])?;
+            if count == 0 {
+                bail!("Beam checkpoint ended before the verified offset");
+            }
+            hasher.update(&buffer[..count]);
+            remaining -= count as u64;
+        }
+        self.part.seek(SeekFrom::Start(self.verified_offset()))?;
+        Ok(crate::crypto::hash::to_hex(&hasher.finalize()))
+    }
+
     pub fn append_chunk(
         &mut self,
         offset: u64,

@@ -447,6 +447,10 @@ async fn beam_upload_status_reports_only_authenticated_verified_bytes() {
         .await
         .unwrap();
     assert_eq!(status.offset, 0);
+    assert_eq!(
+        status.prefix_sha256,
+        localsend::crypto::hash::sha256_hex(b"")
+    );
     assert_eq!(status.size, bytes.len() as u64);
     assert_eq!(
         status.chunk_size,
@@ -478,6 +482,12 @@ async fn beam_upload_status_reports_only_authenticated_verified_bytes() {
     assert_eq!(
         status.offset,
         localsend::http::beam::checkpoint::CHUNK_SIZE as u64
+    );
+    assert_eq!(
+        status.prefix_sha256,
+        localsend::crypto::hash::sha256_hex(
+            &bytes[..localsend::http::beam::checkpoint::CHUNK_SIZE]
+        )
     );
 
     assert!(matches!(
@@ -545,10 +555,30 @@ async fn beam_upload_resumes_from_verified_offset_and_publishes_once() {
     assert!(!server.checkpoint_root.path().join("received.bin").exists());
 
     let source = server.checkpoint_root.path().join("source.bin");
+    let mut changed = data.clone();
+    changed[0] ^= 1;
+    std::fs::write(&source, changed).unwrap();
+    let transport = localsend::http::client::LsHttpClient::V2(client);
+    let changed_result = transport
+        .upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            &response.session_id,
+            "checkpoint-resume",
+            token,
+            localsend::model::transfer::FileContent::Path(source.clone()),
+            |_| {},
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(changed_result.is_err());
+    assert!(!server.checkpoint_root.path().join("received.bin").exists());
     std::fs::write(&source, &data).unwrap();
     let progress = Arc::new(AtomicU64::new(0));
     let observed = progress.clone();
-    localsend::http::client::LsHttpClient::V2(client)
+    transport
         .upload(
             ProtocolType::Https,
             "127.0.0.1",

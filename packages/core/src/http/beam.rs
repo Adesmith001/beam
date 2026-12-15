@@ -20,6 +20,7 @@ pub struct UploadStatus {
     pub offset: u64,
     pub size: u64,
     pub chunk_size: u64,
+    pub prefix_sha256: String,
 }
 
 /// The Beam prepare request carries the v2 file metadata and sender identity.

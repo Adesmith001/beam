@@ -597,9 +597,13 @@ pub(crate) async fn upload_status(
         .cloned()
         .ok_or(AppError::Status(StatusCode::NOT_FOUND))?;
     let file_id = file_id.clone();
-    let offset = tokio::task::spawn_blocking(move || {
-        Checkpoint::open(&root, transfer_id, &file_id, size, &digest)
-            .map(|checkpoint| checkpoint.verified_offset())
+    let (offset, prefix_sha256) = tokio::task::spawn_blocking(move || {
+        Checkpoint::open(&root, transfer_id, &file_id, size, &digest).and_then(|mut checkpoint| {
+            Ok((
+                checkpoint.verified_offset(),
+                checkpoint.verified_prefix_sha256()?,
+            ))
+        })
     })
     .await
     .map_err(|_| AppError::Status(StatusCode::INTERNAL_SERVER_ERROR))?
@@ -613,6 +617,7 @@ pub(crate) async fn upload_status(
             offset,
             size,
             chunk_size: CHUNK_SIZE as u64,
+            prefix_sha256,
         },
     })
 }

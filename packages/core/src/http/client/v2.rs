@@ -182,11 +182,20 @@ impl LsHttpClientV2 {
             ],
         }
         .to_string();
-        let response = self.client.get(url).send().await?;
-        if response.status() != StatusCode::OK {
-            return response.into_error().await;
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let response = self.client.get(&url).send().await?;
+            if response.status() == StatusCode::CONFLICT && tokio::time::Instant::now() < deadline {
+                // The receiver may still be closing an aborted request before
+                // it returns the file to Pending for this retry.
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                continue;
+            }
+            if response.status() != StatusCode::OK {
+                return response.into_error().await;
+            }
+            return Ok(response.json().await?);
         }
-        Ok(response.json().await?)
     }
 
     /// Registers with another device for discovery.
