@@ -65,6 +65,13 @@ class QueuedSendNotifier extends Notifier<List<QueuedSend>> {
   void clear() => state = const [];
 }
 
+bool canResumeSend(SendSessionState session) =>
+    session.status == SessionStatus.finishedWithErrors &&
+    session.remoteSessionId == null &&
+    session.target.ip != null &&
+    session.files.isNotEmpty &&
+    session.files.values.every((file) => file.path != null || file.bytes != null);
+
 /// This provider manages sending files to other devices.
 ///
 /// In contrast to [serverProvider], this provider does not manage a server.
@@ -126,10 +133,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   /// The receiver authenticates that ID against the certificate and manifest.
   Future<void> resumeSession(String sessionId) async {
     final session = state[sessionId];
-    if (session == null ||
-        session.remoteSessionId != null ||
-        session.status != SessionStatus.finishedWithErrors ||
-        ref.read(queuedSendProvider).any((job) => job.id == sessionId)) {
+    if (session == null || !canResumeSend(session) || ref.read(queuedSendProvider).any((job) => job.id == sessionId)) {
       return;
     }
     await startSession(

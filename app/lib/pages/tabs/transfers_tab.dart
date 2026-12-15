@@ -51,7 +51,8 @@ class TransfersTab extends StatelessWidget {
                     title: t.progressPage.titleSending,
                     sending: true,
                     status: session.status,
-                    canResume: session.remoteSessionId == null && session.status == SessionStatus.finishedWithErrors,
+                    canResume: canResumeSend(session),
+                    error: session.errorMessage ?? (session.files.values.map((file) => file.errorMessage).whereType<String>().firstOrNull),
                     progress: _progress(
                       progress,
                       session.sessionId,
@@ -125,6 +126,7 @@ class _TransferTile extends StatelessWidget {
   final bool sending;
   final SessionStatus status;
   final bool canResume;
+  final String? error;
   final double? progress;
 
   const _TransferTile({
@@ -134,6 +136,7 @@ class _TransferTile extends StatelessWidget {
     required this.sending,
     required this.status,
     this.canResume = false,
+    this.error,
     required this.progress,
   });
 
@@ -157,6 +160,7 @@ class _TransferTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(statusText),
+          if (error != null) Text(error!, maxLines: 2, overflow: TextOverflow.ellipsis),
           if (progress != null) LinearProgressIndicator(value: progress!.clamp(0, 1), semanticsLabel: statusText),
         ],
       ),
