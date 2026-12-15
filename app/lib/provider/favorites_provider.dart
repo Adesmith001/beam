@@ -8,6 +8,20 @@ final favoritesProvider = ReduxProvider<FavoritesService, List<FavoriteDevice>>(
   return FavoritesService(ref.read(persistenceProvider));
 });
 
+/// A favorite gains automatic receive privileges only when the server
+/// authenticated the fingerprint with a TLS client certificate.
+FavoriteDevice? findVerifiedFavorite(
+  Iterable<FavoriteDevice> favorites, {
+  required bool serverHttps,
+  required String? senderFingerprint,
+}) {
+  if (!serverHttps || senderFingerprint == null) return null;
+  for (final favorite in favorites) {
+    if (favorite.fingerprint == senderFingerprint) return favorite;
+  }
+  return null;
+}
+
 class FavoritesService extends ReduxNotifier<List<FavoriteDevice>> {
   final PersistenceService _persistence;
 

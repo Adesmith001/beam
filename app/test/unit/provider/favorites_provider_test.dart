@@ -97,6 +97,14 @@ void main() {
     expect(service.state, [initialDevice]);
     verifyNever(persistenceService.setFavorites(any));
   });
+
+  test('favorite privileges require a certificate-backed fingerprint', () {
+    final favorite = _createDevice('1', fingerprint: 'verified');
+    expect(findVerifiedFavorite([favorite], serverHttps: false, senderFingerprint: 'verified'), isNull);
+    expect(findVerifiedFavorite([favorite], serverHttps: true, senderFingerprint: null), isNull);
+    expect(findVerifiedFavorite([favorite], serverHttps: true, senderFingerprint: 'other'), isNull);
+    expect(findVerifiedFavorite([favorite], serverHttps: true, senderFingerprint: 'verified'), favorite);
+  });
 }
 
 FavoriteDevice _createDevice(
