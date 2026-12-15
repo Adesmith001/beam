@@ -337,6 +337,7 @@ abstract class RustLibApi extends BaseApi {
     required bool verifyChecksums,
     required WebParams web,
     String? showToken,
+    String? checkpointRoot,
   });
 
   Future<void> crateApiCryptoVerifyCert({required String cert, required String publicKey});
@@ -2308,6 +2309,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required bool verifyChecksums,
     required WebParams web,
     String? showToken,
+    String? checkpointRoot,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -2324,6 +2326,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_bool(verifyChecksums, serializer);
           sse_encode_box_autoadd_web_params(web, serializer);
           sse_encode_opt_String(showToken, serializer);
+          sse_encode_opt_String(checkpointRoot, serializer);
           pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 63, port: port_);
         },
         codec: SseCodec(
@@ -2331,7 +2334,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiServerStartServerConstMeta,
-        argValues: [port, tls, alias, version, deviceModel, deviceType, fingerprint, pin, verifyChecksums, web, showToken],
+        argValues: [port, tls, alias, version, deviceModel, deviceType, fingerprint, pin, verifyChecksums, web, showToken, checkpointRoot],
         apiImpl: this,
       ),
     );
@@ -2339,7 +2342,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiServerStartServerConstMeta => const TaskConstMeta(
     debugName: 'start_server',
-    argNames: ['port', 'tls', 'alias', 'version', 'deviceModel', 'deviceType', 'fingerprint', 'pin', 'verifyChecksums', 'web', 'showToken'],
+    argNames: [
+      'port',
+      'tls',
+      'alias',
+      'version',
+      'deviceModel',
+      'deviceType',
+      'fingerprint',
+      'pin',
+      'verifyChecksums',
+      'web',
+      'showToken',
+      'checkpointRoot',
+    ],
   );
 
   @override

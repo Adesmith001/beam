@@ -13,6 +13,15 @@ pub struct Capabilities {
     pub manifest_versions: Vec<u16>,
 }
 
+/// Progress the receiver has verified on disk for an accepted Beam file.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadStatus {
+    pub offset: u64,
+    pub size: u64,
+    pub chunk_size: u64,
+}
+
 /// The Beam prepare request carries the v2 file metadata and sender identity.
 /// A manifest version adds requirements for paths and checksums without
 /// changing the LocalSend wire format.
@@ -114,9 +123,11 @@ mod tests {
 
     #[test]
     fn rejects_unsafe_relative_paths_and_conflicting_entries() {
-        assert!(manifest(&["one/photo.jpg", "two/photo.jpg"])
-            .validate()
-            .is_ok());
+        assert!(
+            manifest(&["one/photo.jpg", "two/photo.jpg"])
+                .validate()
+                .is_ok()
+        );
         for paths in [
             vec!["folder/../escape.txt"],
             vec!["folder\\escape.txt"],

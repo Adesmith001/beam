@@ -11,13 +11,13 @@ use localsend::http::server::common::save::FileUploadTarget;
 use localsend::http::server::internal::InternalConfig;
 use localsend::http::server::v2::{PrepareUploadDecisionV2, ServerEventV2};
 use localsend::http::server::web::{WebConfig, WebMode};
-use localsend::http::server::{start_with_port, ServerConfigV2, TlsConfig};
+use localsend::http::server::{ServerConfigV2, TlsConfig, start_with_port};
 use localsend::http::state::ClientInfo;
 use localsend::model::discovery::ProtocolType;
 use localsend::model::transfer::FileDto;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
-use tokio::sync::{mpsc, oneshot, Mutex};
+use std::sync::atomic::{AtomicU64, Ordering};
+use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio_stream::wrappers::ReceiverStream;
 use tokio_util::sync::CancellationToken;
 
@@ -85,7 +85,12 @@ async fn wrong_certificate_does_not_consume_the_single_use_invitation() {
             std::time::Duration::from_secs(2),
         )
     };
-    assert!(redeem(client.fingerprint.clone()).await.unwrap_err().is_unreachable());
+    assert!(
+        redeem(client.fingerprint.clone())
+            .await
+            .unwrap_err()
+            .is_unreachable()
+    );
     assert_eq!(
         redeem(server.fingerprint.clone()).await.unwrap().alias,
         "Inviting peer"
@@ -100,6 +105,7 @@ async fn wrong_certificate_does_not_consume_the_single_use_invitation() {
 
 struct TestServer {
     port: u16,
+    checkpoint_root: tempfile::TempDir,
     /// Requests that reached the application layer.
     prepare_uploads: Arc<Mutex<Vec<String>>>,
     prepared_paths: Arc<Mutex<Vec<String>>>,
@@ -139,6 +145,8 @@ async fn start_tls_server_with_capabilities(
     let sender_fingerprints: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
     let registers: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let received: Arc<Mutex<Vec<(String, Vec<u8>)>>> = Arc::new(Mutex::new(Vec::new()));
+    let checkpoint_root = tempfile::tempdir().unwrap();
+    let checkpoint_path = checkpoint_root.path().to_path_buf();
 
     let (event_tx, mut event_rx) = mpsc::channel::<ServerEventV2>(16);
     let (internal_tx, _internal_rx) = mpsc::channel(1);
@@ -151,6 +159,7 @@ async fn start_tls_server_with_capabilities(
         let sender_fingerprints = sender_fingerprints.clone();
         let registers = registers.clone();
         let received = received.clone();
+        let checkpoint_path = checkpoint_path.clone();
         async move {
             while let Some(event) = event_rx.recv().await {
                 match event {
@@ -179,9 +188,25 @@ async fn start_tls_server_with_capabilities(
                         ));
                     }
                     ServerEventV2::FileUpload {
-                        beam_transfer_id, file_id, file, target_tx, ..
+                        beam_transfer_id,
+                        file_id,
+                        file,
+                        target_tx,
+                        ..
                     } => {
                         upload_transfer_ids.lock().await.push(beam_transfer_id);
+                        if file_id == "checkpoint-resume" {
+                            let (result_tx, _result_rx) = oneshot::channel();
+                            let _ = target_tx.send(FileUploadTarget::CheckpointNewPath {
+                                root: checkpoint_path.clone(),
+                                destination: checkpoint_path.join("received.bin"),
+                                transfer_id: beam_transfer_id.expect("Beam transfer ID"),
+                                file_id,
+                                result_tx,
+                                progress_tx: None,
+                            });
+                            continue;
+                        }
                         let received = received.clone();
                         let (binary_tx, mut binary_rx) = mpsc::channel(16);
                         let (result_tx, result_rx) = oneshot::channel();
@@ -240,8 +265,13 @@ async fn start_tls_server_with_capabilities(
     .await
     .expect("Failed to start server");
 
+    if beam {
+        assert!(handle.set_beam_checkpoint_root(checkpoint_root.path().to_path_buf()));
+    }
+
     TestServer {
         port: handle.port(),
+        checkpoint_root,
         prepare_uploads,
         prepared_paths,
         beam_transfer_ids,
@@ -304,7 +334,8 @@ async fn beam_negotiation_requires_integrity_and_falls_back_for_stock_peers() {
     let sender = generate_identity();
     let other_sender = generate_identity();
     for beam in [false, true] {
-        let server = start_tls_server_with_capabilities(&identity, WebConfig::default(), beam, false).await;
+        let server =
+            start_tls_server_with_capabilities(&identity, WebConfig::default(), beam, false).await;
         let pinned = client(&sender, Some(&identity.fingerprint));
         let app_session_id = uuid::Uuid::new_v4();
         pinned.set_beam_transfer_id(app_session_id);
@@ -325,32 +356,226 @@ async fn beam_negotiation_requires_integrity_and_falls_back_for_stock_peers() {
             .unwrap()
             .response
             .unwrap();
-        assert_eq!(server.beam_transfer_ids.lock().await.as_slice(), &[beam.then_some(app_session_id)]);
+        assert_eq!(
+            server.beam_transfer_ids.lock().await.as_slice(),
+            &[beam.then_some(app_session_id)]
+        );
         let token = &response.files["file-a"];
         if beam {
             let other = client(&other_sender, Some(&identity.fingerprint));
-            let (result, _) = upload_bytes(&other, server.port, &response.session_id, "file-a", token, b"hello").await;
+            let (result, _) = upload_bytes(
+                &other,
+                server.port,
+                &response.session_id,
+                "file-a",
+                token,
+                b"hello",
+            )
+            .await;
             assert!(matches!(result, Err(ClientError::StatusCode(error)) if error.status == 403));
         }
-        let (result, _) = upload_bytes(&pinned, server.port, &response.session_id, "file-a", token, b"world").await;
+        let (result, _) = upload_bytes(
+            &pinned,
+            server.port,
+            &response.session_id,
+            "file-a",
+            token,
+            b"world",
+        )
+        .await;
         if beam {
             assert!(matches!(result, Err(ClientError::StatusCode(error)) if error.status == 422));
-            let (result, _) = upload_bytes(&pinned, server.port, &response.session_id, "file-a", token, b"hello").await;
+            let (result, _) = upload_bytes(
+                &pinned,
+                server.port,
+                &response.session_id,
+                "file-a",
+                token,
+                b"hello",
+            )
+            .await;
             result.unwrap();
         } else {
             result.unwrap();
         }
         let expected = beam.then_some(app_session_id);
         let attempts = if beam { 2 } else { 1 };
-        assert_eq!(server.upload_transfer_ids.lock().await.as_slice(), vec![expected; attempts].as_slice());
+        assert_eq!(
+            server.upload_transfer_ids.lock().await.as_slice(),
+            vec![expected; attempts].as_slice()
+        );
     }
+}
+
+#[tokio::test]
+async fn beam_upload_status_reports_only_authenticated_verified_bytes() {
+    let receiver = generate_identity();
+    let sender = generate_identity();
+    let other_sender = generate_identity();
+    let server =
+        start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
+    let pinned = client(&sender, Some(&receiver.fingerprint));
+    let transfer_id = uuid::Uuid::new_v4();
+    pinned.set_beam_transfer_id(transfer_id);
+    let bytes = vec![19; localsend::http::beam::checkpoint::CHUNK_SIZE + 3];
+    let digest = localsend::crypto::hash::sha256_hex(&bytes);
+    let mut file = file_dto("file-a", bytes.len() as u64);
+    file.sha256 = Some(digest.clone());
+    let response = pinned
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+    let token = &response.files["file-a"];
+    let status = pinned
+        .upload_status(
+            "127.0.0.1",
+            server.port,
+            &response.session_id,
+            "file-a",
+            token,
+        )
+        .await
+        .unwrap();
+    assert_eq!(status.offset, 0);
+    assert_eq!(status.size, bytes.len() as u64);
+    assert_eq!(
+        status.chunk_size,
+        localsend::http::beam::checkpoint::CHUNK_SIZE as u64
+    );
+
+    let mut checkpoint = localsend::http::beam::checkpoint::Checkpoint::open(
+        server.checkpoint_root.path(),
+        transfer_id,
+        "file-a",
+        bytes.len() as u64,
+        &digest,
+    )
+    .unwrap();
+    checkpoint
+        .accept_replayed_chunk(0, &bytes[..localsend::http::beam::checkpoint::CHUNK_SIZE])
+        .unwrap();
+    drop(checkpoint);
+    let status = pinned
+        .upload_status(
+            "127.0.0.1",
+            server.port,
+            &response.session_id,
+            "file-a",
+            token,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        status.offset,
+        localsend::http::beam::checkpoint::CHUNK_SIZE as u64
+    );
+
+    assert!(matches!(
+        pinned.upload_status("127.0.0.1", server.port, &response.session_id, "file-a", "wrong").await,
+        Err(ClientError::StatusCode(error)) if error.status == 403
+    ));
+    let other = client(&other_sender, Some(&receiver.fingerprint));
+    assert!(matches!(
+        other.upload_status("127.0.0.1", server.port, &response.session_id, "file-a", token).await,
+        Err(ClientError::StatusCode(error)) if error.status == 403
+    ));
+}
+
+#[tokio::test]
+async fn beam_upload_resumes_from_verified_offset_and_publishes_once() {
+    let receiver = generate_identity();
+    let sender = generate_identity();
+    let server =
+        start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
+    let client = client(&sender, Some(&receiver.fingerprint));
+    client.set_beam_transfer_id(uuid::Uuid::new_v4());
+    let data = vec![37; localsend::http::beam::checkpoint::CHUNK_SIZE + 17];
+    let mut file = file_dto("checkpoint-resume", data.len() as u64);
+    file.sha256 = Some(localsend::crypto::hash::sha256_hex(&data));
+    let response = client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+    let token = &response.files["checkpoint-resume"];
+    let cutoff = localsend::http::beam::checkpoint::CHUNK_SIZE + 3;
+    let (first, _) = upload_bytes(
+        &client,
+        server.port,
+        &response.session_id,
+        "checkpoint-resume",
+        token,
+        &data[..cutoff],
+    )
+    .await;
+    assert!(first.is_err());
+    let status = client
+        .upload_status(
+            "127.0.0.1",
+            server.port,
+            &response.session_id,
+            "checkpoint-resume",
+            token,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        status.offset,
+        localsend::http::beam::checkpoint::CHUNK_SIZE as u64
+    );
+    assert!(!server.checkpoint_root.path().join("received.bin").exists());
+
+    let source = server.checkpoint_root.path().join("source.bin");
+    std::fs::write(&source, &data).unwrap();
+    let progress = Arc::new(AtomicU64::new(0));
+    let observed = progress.clone();
+    localsend::http::client::LsHttpClient::V2(client)
+        .upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            &response.session_id,
+            "checkpoint-resume",
+            token,
+            localsend::model::transfer::FileContent::Path(source),
+            move |sent| observed.store(sent, Ordering::Relaxed),
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(progress.load(Ordering::Relaxed), data.len() as u64);
+    assert_eq!(
+        std::fs::read(server.checkpoint_root.path().join("received.bin")).unwrap(),
+        data
+    );
 }
 
 #[tokio::test]
 async fn beam_manifest_streams_mixed_files_and_preserves_relative_paths() {
     let receiver = generate_identity();
     let sender = generate_identity();
-    let server = start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
+    let server =
+        start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
     let client = client(&sender, Some(&receiver.fingerprint));
     let cases = [
         ("photo", "Pictures/Trip/photo.jpg", b"jpeg bytes".to_vec()),
@@ -358,7 +583,9 @@ async fn beam_manifest_streams_mixed_files_and_preserves_relative_paths() {
         (
             "large",
             "Documents/archive/data.bin",
-            (0..4 * 1024 * 1024).map(|index| (index % 251) as u8).collect(),
+            (0..4 * 1024 * 1024)
+                .map(|index| (index % 251) as u8)
+                .collect(),
         ),
     ];
     let files: Vec<FileDto> = cases
@@ -394,12 +621,22 @@ async fn beam_manifest_streams_mixed_files_and_preserves_relative_paths() {
     }
     let mut paths = server.prepared_paths.lock().await.clone();
     paths.sort();
-    let mut expected_paths: Vec<String> = cases.iter().map(|(_, path, _)| (*path).to_owned()).collect();
+    let mut expected_paths: Vec<String> = cases
+        .iter()
+        .map(|(_, path, _)| (*path).to_owned())
+        .collect();
     expected_paths.sort();
     assert_eq!(paths, expected_paths);
     let received = server.received.lock().await;
     for (id, _, bytes) in &cases {
-        assert_eq!(received.iter().find(|(actual_id, _)| actual_id == id).unwrap().1, *bytes);
+        assert_eq!(
+            received
+                .iter()
+                .find(|(actual_id, _)| actual_id == id)
+                .unwrap()
+                .1,
+            *bytes
+        );
     }
 }
 
@@ -407,7 +644,8 @@ async fn beam_manifest_streams_mixed_files_and_preserves_relative_paths() {
 async fn beam_peer_never_downgrades_an_invalid_manifest() {
     let receiver = generate_identity();
     let sender = generate_identity();
-    let server = start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
+    let server =
+        start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
     let client = client(&sender, Some(&receiver.fingerprint));
     let mut file = file_dto("missing-hash", 5);
     file.file_name = "folder/file.txt".to_owned();
@@ -430,7 +668,8 @@ async fn beam_peer_never_downgrades_an_invalid_manifest() {
 async fn beam_session_retries_a_broken_upload_without_new_consent() {
     let receiver = generate_identity();
     let sender = generate_identity();
-    let server = start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
+    let server =
+        start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
     let client = client(&sender, Some(&receiver.fingerprint));
     let mut file = file_dto("retry", 5);
     file.sha256 = Some(localsend::crypto::hash::sha256_hex(b"hello"));
@@ -449,9 +688,25 @@ async fn beam_session_retries_a_broken_upload_without_new_consent() {
         .response
         .unwrap();
     let token = &response.files["retry"];
-    let (first, _) = upload_bytes(&client, server.port, &response.session_id, "retry", token, b"he").await;
+    let (first, _) = upload_bytes(
+        &client,
+        server.port,
+        &response.session_id,
+        "retry",
+        token,
+        b"he",
+    )
+    .await;
     assert!(first.is_err());
-    let (second, _) = upload_bytes(&client, server.port, &response.session_id, "retry", token, b"hello").await;
+    let (second, _) = upload_bytes(
+        &client,
+        server.port,
+        &response.session_id,
+        "retry",
+        token,
+        b"hello",
+    )
+    .await;
     second.unwrap();
     assert_eq!(server.received.lock().await.last().unwrap().1, b"hello");
 }
@@ -494,6 +749,7 @@ async fn upload_bytes(
             file_id,
             token,
             body,
+            0,
             CancellationToken::new(),
         )
         .await;
@@ -760,7 +1016,10 @@ async fn test_client_without_cert_cannot_claim_fingerprint() {
     })
     .await
     .expect("the authenticated register should arrive");
-    assert_eq!(*server.registers.lock().await, vec![peer.fingerprint.clone()]);
+    assert_eq!(
+        *server.registers.lock().await,
+        vec![peer.fingerprint.clone()]
+    );
 
     // A prepare-upload still reaches the application (browsers upload this
     // way), but as an anonymous sender, not as the claimed favorite.

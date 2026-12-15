@@ -168,16 +168,36 @@ impl LsHttpClient {
         progress: impl Fn(u64) + Send + 'static,
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<(), ClientError> {
-        let body = upload_body(content, progress);
         match self {
             LsHttpClient::V2(client) => {
+                let offset = tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => return Err(ClientError::Cancelled),
+                    result = async {
+                        if protocol == model::discovery::ProtocolType::Https
+                            && client.supports_beam_manifest(ip, port).await?
+                        {
+                            match client.upload_status(ip, port, session_id, file_id, token).await {
+                                Ok(status) if status.offset <= status.size => Ok(status.offset),
+                                Ok(_) => Err(anyhow::anyhow!("Invalid Beam upload status").into()),
+                                Err(ClientError::StatusCode(error)) if error.status == 404 => Ok(0),
+                                Err(error) => Err(error),
+                            }
+                        } else {
+                            Ok(0)
+                        }
+                    } => result?,
+                };
+                let body = upload_body(content, progress, offset);
                 client
                     .upload(
-                        protocol, ip, port, public_key, session_id, file_id, token, body, cancel,
+                        protocol, ip, port, public_key, session_id, file_id, token, body, offset,
+                        cancel,
                     )
                     .await
             }
             LsHttpClient::V3(client) => {
+                let body = upload_body(content, progress, 0);
                 client
                     .upload(
                         protocol, ip, port, public_key, session_id, file_id, token, body, cancel,
@@ -210,10 +230,19 @@ impl LsHttpClient {
 pub(super) fn upload_body(
     content: model::transfer::FileContent,
     progress: impl Fn(u64) + Send + 'static,
+    offset: u64,
 ) -> reqwest::Body {
-    let mut sent = 0_u64;
+    let mut sent = offset;
+    let mut skip = offset;
     let stream = content.into_stream().map(move |chunk| {
         let chunk = chunk?;
+        let chunk = if skip == 0 {
+            chunk
+        } else {
+            let count = skip.min(chunk.len() as u64) as usize;
+            skip -= count as u64;
+            chunk.slice(count..)
+        };
         sent += chunk.len() as u64;
         progress(sent);
         Ok::<Bytes, anyhow::Error>(chunk)

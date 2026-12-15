@@ -1,20 +1,22 @@
+use crate::http::beam::UploadStatus;
+use crate::http::beam::checkpoint::{CHUNK_SIZE, Checkpoint};
 use crate::http::dto_v2::{
     InfoResponseDtoV2, PrepareUploadRequestDtoV2, PrepareUploadResponseDtoV2, RegisterDtoV2,
     RegisterResponseDtoV2,
 };
+use crate::http::server::PeerIp;
 use crate::http::server::common::collect_to_json::{
     CollectToJson, PREPARE_UPLOAD_BODY_LIMIT, SMALL_JSON_BODY_LIMIT,
 };
 use crate::http::server::common::error::AppError;
 use crate::http::server::common::pin::check_pin;
 use crate::http::server::common::query::parse_query;
-use crate::http::server::common::response::{empty_body, BoxedBody, JsonResponse};
+use crate::http::server::common::response::{BoxedBody, JsonResponse, empty_body};
 use crate::http::server::common::save::{FileTimestamps, FileUploadTarget, SaveResult};
 use crate::http::server::common::session::{
     FileStatusV2, PendingSessionV2, SessionFileV2, SessionStateV2, UploadSessionV2,
 };
-use crate::http::server::PeerIp;
-use crate::http::server::{common, AppState, RequestClientInfo, V2State};
+use crate::http::server::{AppState, RequestClientInfo, V2State, common};
 use crate::model::discovery::PROTOCOL_VERSION_V2;
 use crate::model::transfer::FileDto;
 use crate::util::filename;
@@ -281,9 +283,12 @@ pub(crate) async fn prepare_upload(
             .map_err(|message| AppError::BadRequest(message.to_owned()))?;
         (manifest.upload, Some(manifest.transfer_id))
     } else {
-        (req.into_body()
-            .collect_to_json::<PrepareUploadRequestDtoV2>(PREPARE_UPLOAD_BODY_LIMIT)
-            .await?, None)
+        (
+            req.into_body()
+                .collect_to_json::<PrepareUploadRequestDtoV2>(PREPARE_UPLOAD_BODY_LIMIT)
+                .await?,
+            None,
+        )
     };
 
     if payload.files.is_empty() {
@@ -444,6 +449,12 @@ pub(crate) async fn upload(
             "Missing parameters".to_string(),
         ));
     };
+    let resume_offset = query
+        .get("offset")
+        .map(|value| value.parse::<u64>())
+        .transpose()
+        .map_err(|_| AppError::BadRequest("Invalid upload offset".to_owned()))?
+        .unwrap_or(0);
 
     // Validate the request and mark the file as in progress.
     let (file_dto, verify_checksums, beam_transfer_id) = {
@@ -477,6 +488,10 @@ pub(crate) async fn upload(
     let mut upload_guard = UploadGuard::new(v2.clone(), session_id.clone(), file_id.clone());
 
     let file_size = file_dto.size;
+    if resume_offset > file_size || (resume_offset != 0 && beam_transfer_id.is_none()) {
+        upload_guard.finish(SaveResult::Failed).await;
+        return Err(AppError::BadRequest("Invalid upload offset".to_owned()));
+    }
     let expected_sha256 = match verify_checksums {
         true => file_dto.sha256.clone(),
         false => None,
@@ -513,6 +528,7 @@ pub(crate) async fn upload(
         file_size,
         expected_sha256.as_deref(),
         timestamps,
+        resume_offset,
     )
     .await;
 
@@ -526,6 +542,79 @@ pub(crate) async fn upload(
             "Checksum mismatch".to_string(),
         )),
     }
+}
+
+/// Returns only progress verified on disk for the active authenticated Beam
+/// file. A new prepare request after a restart grants a fresh session token;
+/// the stable manifest transfer ID locates the same checkpoint.
+pub(crate) async fn upload_status(
+    req: Request<Incoming>,
+    state: AppState,
+    client_info: RequestClientInfo,
+) -> Result<JsonResponse<UploadStatus>, AppError> {
+    let v2 = require_v2(&state)?;
+    let query = parse_query(req.uri().query());
+    let (Some(session_id), Some(file_id), Some(token)) = (
+        query.get("sessionId"),
+        query.get("fileId"),
+        query.get("token"),
+    ) else {
+        return Err(AppError::BadRequest("Missing parameters".to_owned()));
+    };
+    let (transfer_id, size, digest) = {
+        let slot = v2.session.lock().await;
+        let Some(SessionStateV2::Active(session)) = slot.as_ref() else {
+            return Err(invalid_token_error());
+        };
+        if session.session_id != *session_id
+            || session.sender_ip != client_info.ip
+            || !client_info.matches_beam_certificate(session.beam_sender_cert.as_deref())
+        {
+            return Err(invalid_token_error());
+        }
+        let Some(transfer_id) = session.beam_transfer_id else {
+            return Err(invalid_token_error());
+        };
+        let Some(file) = session.files.get(file_id) else {
+            return Err(invalid_token_error());
+        };
+        if file.token != *token {
+            return Err(invalid_token_error());
+        }
+        if file.status != FileStatusV2::Pending {
+            return Err(AppError::Status(StatusCode::CONFLICT));
+        }
+        let digest = file
+            .dto
+            .sha256
+            .clone()
+            .ok_or(AppError::Status(StatusCode::INTERNAL_SERVER_ERROR))?;
+        (transfer_id, file.dto.size, digest)
+    };
+    let root = v2
+        .beam_checkpoint_root
+        .get()
+        .cloned()
+        .ok_or(AppError::Status(StatusCode::NOT_FOUND))?;
+    let file_id = file_id.clone();
+    let offset = tokio::task::spawn_blocking(move || {
+        Checkpoint::open(&root, transfer_id, &file_id, size, &digest)
+            .map(|checkpoint| checkpoint.verified_offset())
+    })
+    .await
+    .map_err(|_| AppError::Status(StatusCode::INTERNAL_SERVER_ERROR))?
+    .map_err(|error| {
+        tracing::warn!("Beam upload checkpoint is unavailable: {error:#}");
+        AppError::Status(StatusCode::CONFLICT)
+    })?;
+    Ok(JsonResponse {
+        status: StatusCode::OK,
+        body: UploadStatus {
+            offset,
+            size,
+            chunk_size: CHUNK_SIZE as u64,
+        },
+    })
 }
 
 pub(crate) async fn cancel(

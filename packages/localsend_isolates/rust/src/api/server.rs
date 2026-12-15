@@ -291,6 +291,7 @@ pub async fn start_server(
     verify_checksums: bool,
     web: WebParams,
     show_token: Option<String>,
+    checkpoint_root: Option<String>,
 ) -> anyhow::Result<RsHttpServer> {
     // Stop a server left over from before a hot restart (its Dart owner died
     // without calling stop)
@@ -353,6 +354,10 @@ pub async fn start_server(
         stop_rx,
     )
     .await?;
+
+    if let Some(root) = checkpoint_root {
+        handle.set_beam_checkpoint_root(root.into());
+    }
 
     let instance = Arc::new(ServerInstance {
         handle,

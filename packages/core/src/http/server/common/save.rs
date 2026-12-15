@@ -129,8 +129,26 @@ pub(crate) async fn save_req_to_target(
     file_size: u64,
     expected_sha256: Option<&str>,
     timestamps: FileTimestamps,
+    resume_offset: u64,
 ) -> SaveResult {
     use sha2::{Digest, Sha256};
+
+    if resume_offset != 0 && !matches!(&target, FileUploadTarget::CheckpointNewPath { .. }) {
+        let error = "Beam resume requires a checkpoint target".to_owned();
+        match target {
+            FileUploadTarget::Path { result_tx, .. }
+            | FileUploadTarget::NewPath { result_tx, .. } => {
+                let _ = result_tx.send(Err(error));
+            }
+            #[cfg(target_os = "android")]
+            FileUploadTarget::Fd { result_tx, .. } => {
+                let _ = result_tx.send(Err(error));
+            }
+            FileUploadTarget::Stream { .. } => {}
+            FileUploadTarget::CheckpointNewPath { .. } => unreachable!(),
+        }
+        return SaveResult::Failed;
+    }
 
     // Resolve the target into a chunk sender and a result receiver.
     // For [FileUploadTarget::Path] and [FileUploadTarget::Fd], the application's
@@ -220,6 +238,7 @@ pub(crate) async fn save_req_to_target(
                 expected_sha256.to_owned(),
                 progress_tx,
                 timestamps,
+                resume_offset,
             );
             checkpoint_completion_tx = Some(completion_tx);
             (binary_tx, result_rx, Some(result_tx))
@@ -366,6 +385,7 @@ fn spawn_checkpoint_writer(
     expected_sha256: String,
     progress_tx: Option<mpsc::Sender<u64>>,
     timestamps: FileTimestamps,
+    resume_offset: u64,
 ) -> (
     mpsc::Sender<Bytes>,
     oneshot::Receiver<Result<(), String>>,
@@ -386,6 +406,7 @@ fn spawn_checkpoint_writer(
             &expected_sha256,
             progress_tx,
             timestamps,
+            resume_offset,
         )
         .map_err(|error| format!("{error:#}"));
         binary_rx.close();
@@ -408,13 +429,17 @@ fn write_checkpoint_from_receiver(
     expected_sha256: &str,
     progress_tx: Option<mpsc::Sender<u64>>,
     timestamps: FileTimestamps,
+    resume_offset: u64,
 ) -> anyhow::Result<()> {
     use anyhow::{Context, bail};
 
     let mut checkpoint =
         Checkpoint::open(root, transfer_id, file_id, expected_size, expected_sha256)?;
-    let mut seen = 0u64;
-    let mut next_offset = 0u64;
+    if resume_offset != 0 && resume_offset != checkpoint.verified_offset() {
+        bail!("Beam resume offset does not match verified progress");
+    }
+    let mut seen = resume_offset;
+    let mut next_offset = resume_offset;
     let mut buffer = Vec::with_capacity(CHUNK_SIZE);
     while let Some(frame) = rx.blocking_recv() {
         if frame.len() as u64 > expected_size.saturating_sub(seen) {
@@ -601,6 +626,7 @@ mod tests {
             digest.clone(),
             None,
             FileTimestamps::default(),
+            0,
         );
         tx.send(Bytes::copy_from_slice(&data[..CHUNK_SIZE + 3]))
             .await
@@ -629,6 +655,7 @@ mod tests {
             digest.clone(),
             None,
             FileTimestamps::default(),
+            0,
         );
         for frame in data.chunks(37_000) {
             tx.send(Bytes::copy_from_slice(frame)).await.unwrap();
@@ -647,10 +674,8 @@ mod tests {
             digest,
             None,
             FileTimestamps::default(),
+            data.len() as u64,
         );
-        for frame in data.chunks(37_000) {
-            tx.send(Bytes::copy_from_slice(frame)).await.unwrap();
-        }
         drop(tx);
         completion.send(()).unwrap();
         result.await.unwrap().unwrap();

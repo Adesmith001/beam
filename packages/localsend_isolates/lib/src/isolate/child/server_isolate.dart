@@ -44,11 +44,15 @@ class HttpServerStartTask implements BaseHttpServerTask {
   /// application instance request this one to show itself. `null` disables it.
   final String? showToken;
 
+  /// Stable app-private directory for Beam upload checkpoints.
+  final String? checkpointRoot;
+
   HttpServerStartTask({
     required this.pin,
     required this.verifyChecksums,
     required this.web,
     required this.showToken,
+    required this.checkpointRoot,
   });
 }
 
@@ -435,6 +439,7 @@ Future<void> setupHttpServerIsolate(
                   verifyChecksums: startTask.verifyChecksums,
                   web: startTask.web,
                   showToken: startTask.showToken,
+                  checkpointRoot: startTask.checkpointRoot,
                 );
           } catch (e) {
             // Starting failed (e.g. the port is already in use).
