@@ -167,6 +167,7 @@ impl App {
                 sender_fingerprint,
                 files,
                 decision_tx,
+                ..
             } => {
                 // Queued by a server that has since been stopped (e.g. a web
                 // mode toggle): the sender is gone, and `verified` below would

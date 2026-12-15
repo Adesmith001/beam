@@ -5,7 +5,7 @@
 //! uncommitted tail is discarded before the next upload begins.
 
 use crate::crypto::hash::sha256_hex;
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs::{self, File, OpenOptions};
@@ -170,6 +170,43 @@ impl Checkpoint {
         &self.part_path
     }
 
+    /// Publishes a verified checkpoint without replacing an existing file.
+    /// The destination remains invisible until the staged copy is complete.
+    /// A failed copy or name collision leaves the checkpoint available to retry.
+    pub fn publish_new(mut self, destination: &Path) -> Result<()> {
+        self.verify_complete()?;
+        let parent = destination
+            .parent()
+            .filter(|parent| !parent.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let mut staged = tempfile::Builder::new()
+            .prefix(".beam-")
+            .suffix(".part")
+            .tempfile_in(parent)
+            .context("Stage Beam receive file")?;
+        self.part.seek(SeekFrom::Start(0))?;
+        std::io::copy(&mut self.part, &mut staged).context("Copy verified Beam receive file")?;
+        staged.flush()?;
+        staged.as_file().sync_all()?;
+        staged
+            .persist_noclobber(destination)
+            .map_err(|error| error.error)
+            .context("Publish Beam receive file")?;
+        let Self {
+            part,
+            root,
+            journal,
+            ..
+        } = self;
+        drop(part);
+        // Publication succeeded. A failed cleanup can be retried later and
+        // must not turn the completed transfer into a reported failure.
+        if let Err(error) = Self::clear(&root, journal.transfer_id, &journal.file_id) {
+            tracing::warn!("Could not clear published Beam checkpoint: {error:#}");
+        }
+        Ok(())
+    }
+
     pub fn cancel(self) -> Result<()> {
         let Self {
             part,
@@ -259,6 +296,32 @@ mod tests {
     }
 
     #[test]
+    fn publish_preserves_existing_file_and_retries_from_checkpoint() {
+        let root = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        let bytes = b"verified Beam contents";
+        let digest = sha256_hex(bytes);
+        let destination = root.path().join("received.txt");
+        let mut checkpoint =
+            Checkpoint::open(root.path(), id, "file", bytes.len() as u64, &digest).unwrap();
+        checkpoint.append_chunk(0, bytes, &digest).unwrap();
+
+        fs::write(&destination, b"existing file").unwrap();
+        assert!(checkpoint.publish_new(&destination).is_err());
+        assert_eq!(fs::read(&destination).unwrap(), b"existing file");
+
+        let checkpoint =
+            Checkpoint::open(root.path(), id, "file", bytes.len() as u64, &digest).unwrap();
+        assert_eq!(checkpoint.verified_offset(), bytes.len() as u64);
+        let second_destination = root.path().join("received (1).txt");
+        checkpoint.publish_new(&second_destination).unwrap();
+        assert_eq!(fs::read(&second_destination).unwrap(), bytes);
+        let key = Checkpoint::key(id, "file");
+        assert!(!root.path().join(format!("{key}.part")).exists());
+        assert!(!root.path().join(format!("{key}.json")).exists());
+    }
+
+    #[test]
     fn changed_manifest_and_corrupt_bytes_do_not_resume() {
         let root = tempfile::tempdir().unwrap();
         let id = Uuid::new_v4();
@@ -269,14 +332,16 @@ mod tests {
         checkpoint.append_chunk(0, &data, &digest).unwrap();
         let part_path = checkpoint.part_path().to_path_buf();
         drop(checkpoint);
-        assert!(Checkpoint::open(
-            root.path(),
-            id,
-            "file",
-            data.len() as u64,
-            &sha256_hex(b"changed")
-        )
-        .is_err());
+        assert!(
+            Checkpoint::open(
+                root.path(),
+                id,
+                "file",
+                data.len() as u64,
+                &sha256_hex(b"changed")
+            )
+            .is_err()
+        );
         fs::write(&part_path, vec![7; CHUNK_SIZE]).unwrap();
         let mut reopened =
             Checkpoint::open(root.path(), id, "file", data.len() as u64, &digest).unwrap();
