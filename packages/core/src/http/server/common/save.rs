@@ -1,8 +1,9 @@
 use crate::crypto;
+use crate::http::beam::checkpoint::{CHUNK_SIZE, Checkpoint};
 use bytes::Bytes;
 use http_body_util::BodyExt;
-use hyper::body::Incoming;
 use hyper::Request;
+use hyper::body::Incoming;
 use std::future::Future;
 use std::path::PathBuf;
 use tokio::sync::{mpsc, oneshot};
@@ -62,6 +63,17 @@ pub enum FileUploadTarget {
         progress_tx: Option<mpsc::Sender<u64>>,
     },
 
+    /// Stages a Beam upload in an app-private, chunk-verified journal. A retry
+    /// can replay committed chunks; only a fully verified file is published.
+    CheckpointNewPath {
+        root: PathBuf,
+        destination: PathBuf,
+        transfer_id: uuid::Uuid,
+        file_id: String,
+        result_tx: oneshot::Sender<Result<(), String>>,
+        progress_tx: Option<mpsc::Sender<u64>>,
+    },
+
     /// The server writes the file to this raw file descriptor (Android only)
     /// and reports the result on `result_tx`.
     ///
@@ -117,14 +129,34 @@ pub(crate) async fn save_req_to_target(
     file_size: u64,
     expected_sha256: Option<&str>,
     timestamps: FileTimestamps,
+    resume_offset: u64,
 ) -> SaveResult {
     use sha2::{Digest, Sha256};
+
+    if resume_offset != 0 && !matches!(&target, FileUploadTarget::CheckpointNewPath { .. }) {
+        let error = "Beam resume requires a checkpoint target".to_owned();
+        match target {
+            FileUploadTarget::Path { result_tx, .. }
+            | FileUploadTarget::NewPath { result_tx, .. } => {
+                let _ = result_tx.send(Err(error));
+            }
+            #[cfg(target_os = "android")]
+            FileUploadTarget::Fd { result_tx, .. } => {
+                let _ = result_tx.send(Err(error));
+            }
+            FileUploadTarget::Stream { .. } => {}
+            FileUploadTarget::CheckpointNewPath { .. } => unreachable!(),
+        }
+        return SaveResult::Failed;
+    }
 
     // Resolve the target into a chunk sender and a result receiver.
     // For [FileUploadTarget::Path] and [FileUploadTarget::Fd], the application's
     // result channel is answered by this function once the complete outcome
     // (including the checksum verification) is known.
     let mut staged_path = None;
+    let mut verify_request_body = true;
+    let mut checkpoint_completion_tx = None;
     let (binary_tx, result_rx, app_result_tx) = match target {
         FileUploadTarget::Stream {
             binary_tx,
@@ -184,6 +216,33 @@ pub(crate) async fn save_req_to_target(
             );
             (binary_tx, result_rx, Some(result_tx))
         }
+        FileUploadTarget::CheckpointNewPath {
+            root,
+            destination,
+            transfer_id,
+            file_id,
+            result_tx,
+            progress_tx,
+        } => {
+            verify_request_body = false;
+            let Some(expected_sha256) = expected_sha256 else {
+                let _ = result_tx.send(Err("Beam checkpoint requires a file digest".to_owned()));
+                return SaveResult::Failed;
+            };
+            let (binary_tx, result_rx, completion_tx) = spawn_checkpoint_writer(
+                root,
+                destination,
+                transfer_id,
+                file_id,
+                file_size,
+                expected_sha256.to_owned(),
+                progress_tx,
+                timestamps,
+                resume_offset,
+            );
+            checkpoint_completion_tx = Some(completion_tx);
+            (binary_tx, result_rx, Some(result_tx))
+        }
         #[cfg(target_os = "android")]
         FileUploadTarget::Fd {
             fd,
@@ -208,7 +267,9 @@ pub(crate) async fn save_req_to_target(
     };
 
     // Forward the request body to the target, hashing it on the way if requested.
-    let mut hasher = expected_sha256.map(|_| Sha256::new());
+    let mut hasher = verify_request_body
+        .then(|| expected_sha256.map(|_| Sha256::new()))
+        .flatten();
     let mut body = req.into_body();
     let mut stream_error = false;
     while let Some(frame) = body.frame().await {
@@ -240,6 +301,13 @@ pub(crate) async fn save_req_to_target(
 
     // Signal end of file to the receiving side.
     drop(binary_tx);
+    // A complete byte count does not prove the HTTP body ended cleanly. The
+    // checkpoint writer may publish only after the request stream did so.
+    if let Some(completion_tx) = checkpoint_completion_tx {
+        if !stream_error {
+            let _ = completion_tx.send(());
+        }
+    }
 
     // Determine the outcome; `error` carries the reason for the application.
     let (result, error): (SaveResult, Option<String>) = 'outcome: {
@@ -306,6 +374,126 @@ pub(crate) async fn save_req_to_target(
     }
 
     result
+}
+
+fn spawn_checkpoint_writer(
+    root: PathBuf,
+    destination: PathBuf,
+    transfer_id: uuid::Uuid,
+    file_id: String,
+    expected_size: u64,
+    expected_sha256: String,
+    progress_tx: Option<mpsc::Sender<u64>>,
+    timestamps: FileTimestamps,
+    resume_offset: u64,
+) -> (
+    mpsc::Sender<Bytes>,
+    oneshot::Receiver<Result<(), String>>,
+    std::sync::mpsc::Sender<()>,
+) {
+    let (binary_tx, mut binary_rx) = mpsc::channel::<Bytes>(UPLOAD_CHANNEL_CAPACITY);
+    let (internal_tx, internal_rx) = oneshot::channel();
+    let (completion_tx, completion_rx) = std::sync::mpsc::channel();
+    tokio::task::spawn_blocking(move || {
+        let result = write_checkpoint_from_receiver(
+            &mut binary_rx,
+            completion_rx,
+            &root,
+            &destination,
+            transfer_id,
+            &file_id,
+            expected_size,
+            &expected_sha256,
+            progress_tx,
+            timestamps,
+            resume_offset,
+        )
+        .map_err(|error| format!("{error:#}"));
+        binary_rx.close();
+        let _ = internal_tx.send(result);
+    });
+    (binary_tx, internal_rx, completion_tx)
+}
+
+/// Consumes at most one complete Beam chunk at a time. A truncated request
+/// leaves its last partial chunk uncommitted, so the next request can replay
+/// it without trusting bytes that were never fully received.
+fn write_checkpoint_from_receiver(
+    rx: &mut mpsc::Receiver<Bytes>,
+    completion_rx: std::sync::mpsc::Receiver<()>,
+    root: &std::path::Path,
+    destination: &std::path::Path,
+    transfer_id: uuid::Uuid,
+    file_id: &str,
+    expected_size: u64,
+    expected_sha256: &str,
+    progress_tx: Option<mpsc::Sender<u64>>,
+    timestamps: FileTimestamps,
+    resume_offset: u64,
+) -> anyhow::Result<()> {
+    use anyhow::{Context, bail};
+
+    let mut checkpoint =
+        Checkpoint::open(root, transfer_id, file_id, expected_size, expected_sha256)?;
+    if resume_offset != 0 && resume_offset != checkpoint.verified_offset() {
+        bail!("Beam resume offset does not match verified progress");
+    }
+    let mut seen = resume_offset;
+    let mut next_offset = resume_offset;
+    let mut buffer = Vec::with_capacity(CHUNK_SIZE);
+    while let Some(frame) = rx.blocking_recv() {
+        if frame.len() as u64 > expected_size.saturating_sub(seen) {
+            bail!("Beam upload exceeds the declared file size");
+        }
+        seen += frame.len() as u64;
+        let mut remaining = frame.as_ref();
+        while !remaining.is_empty() {
+            let target_len = (expected_size - next_offset).min(CHUNK_SIZE as u64) as usize;
+            let take = (target_len - buffer.len()).min(remaining.len());
+            buffer.extend_from_slice(&remaining[..take]);
+            remaining = &remaining[take..];
+            if buffer.len() == target_len {
+                checkpoint.accept_replayed_chunk(next_offset, &buffer)?;
+                next_offset += buffer.len() as u64;
+                buffer.clear();
+                if let Some(progress_tx) = &progress_tx {
+                    let _ = progress_tx.try_send(next_offset);
+                }
+            }
+        }
+    }
+    if seen != expected_size {
+        bail!("Beam upload ended after {seen} of {expected_size} bytes");
+    }
+    completion_rx
+        .recv()
+        .context("Beam upload request was aborted")?;
+    checkpoint.verify_complete().context("Verify Beam upload")?;
+    checkpoint.publish_new(destination)?;
+
+    if !timestamps.is_empty() {
+        let mut times = std::fs::FileTimes::new();
+        if let Some(modified) = timestamps.modified {
+            times = times.set_modified(modified);
+        }
+        if let Some(accessed) = timestamps.accessed {
+            times = times.set_accessed(accessed);
+        }
+        match std::fs::OpenOptions::new().write(true).open(destination) {
+            Ok(file) => {
+                if let Err(error) = file.set_times(times) {
+                    tracing::warn!("Could not set Beam receive timestamps: {error}");
+                }
+            }
+            Err(error) => {
+                tracing::warn!("Could not open Beam receive file for timestamps: {error}")
+            }
+        }
+    }
+    if let Some(progress_tx) = &progress_tx {
+        let _ = progress_tx.try_send(expected_size);
+    }
+    Ok(())
 }
 
 /// Spawns a task that writes incoming chunks to a file provided by `open`.
@@ -414,4 +602,84 @@ async fn write_file_from_receiver(
     }
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn checkpoint_writer_replays_verified_chunks_after_truncated_upload() {
+        let directory = tempfile::tempdir().unwrap();
+        let checkpoint_root = directory.path().join("checkpoints");
+        let destination = directory.path().join("received.bin");
+        let transfer_id = uuid::Uuid::new_v4();
+        let data = vec![42; CHUNK_SIZE + 17];
+        let digest = crypto::hash::sha256_hex(&data);
+
+        let (tx, result, completion) = spawn_checkpoint_writer(
+            checkpoint_root.clone(),
+            destination.clone(),
+            transfer_id,
+            "file".to_owned(),
+            data.len() as u64,
+            digest.clone(),
+            None,
+            FileTimestamps::default(),
+            0,
+        );
+        tx.send(Bytes::copy_from_slice(&data[..CHUNK_SIZE + 3]))
+            .await
+            .unwrap();
+        drop(tx);
+        drop(completion);
+        assert!(result.await.unwrap().is_err());
+        assert!(!destination.exists());
+        let checkpoint = Checkpoint::open(
+            &checkpoint_root,
+            transfer_id,
+            "file",
+            data.len() as u64,
+            &digest,
+        )
+        .unwrap();
+        assert_eq!(checkpoint.verified_offset(), CHUNK_SIZE as u64);
+        drop(checkpoint);
+
+        let (tx, result, completion) = spawn_checkpoint_writer(
+            checkpoint_root.clone(),
+            destination.clone(),
+            transfer_id,
+            "file".to_owned(),
+            data.len() as u64,
+            digest.clone(),
+            None,
+            FileTimestamps::default(),
+            0,
+        );
+        for frame in data.chunks(37_000) {
+            tx.send(Bytes::copy_from_slice(frame)).await.unwrap();
+        }
+        drop(tx);
+        drop(completion);
+        assert!(result.await.unwrap().is_err());
+        assert!(!destination.exists());
+
+        let (tx, result, completion) = spawn_checkpoint_writer(
+            checkpoint_root.clone(),
+            destination.clone(),
+            transfer_id,
+            "file".to_owned(),
+            data.len() as u64,
+            digest,
+            None,
+            FileTimestamps::default(),
+            data.len() as u64,
+        );
+        drop(tx);
+        completion.send(()).unwrap();
+        result.await.unwrap().unwrap();
+        assert_eq!(std::fs::read(destination).unwrap(), data);
+        assert_eq!(std::fs::read_dir(checkpoint_root).unwrap().count(), 0);
+    }
 }

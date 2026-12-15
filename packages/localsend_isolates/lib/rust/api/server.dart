@@ -58,6 +58,7 @@ Future<RsHttpServer> startServer({
   required bool verifyChecksums,
   required WebParams web,
   String? showToken,
+  String? checkpointRoot,
 }) => RustLib.instance.api.crateApiServerStartServer(
   port: port,
   tls: tls,
@@ -70,6 +71,7 @@ Future<RsHttpServer> startServer({
   verifyChecksums: verifyChecksums,
   web: web,
   showToken: showToken,
+  checkpointRoot: checkpointRoot,
 );
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<RsHttpServer>>
@@ -125,7 +127,14 @@ abstract class RsHttpServer implements RustOpaqueInterface {
   ///
   /// Timestamps provided in the sender's file metadata are applied to the
   /// written file by the server.
-  Stream<double> respondFileUpload({required String sessionId, required String fileId, String? path, int? fileDescriptor, required BigInt fileSize});
+  Stream<double> respondFileUpload({
+    required String sessionId,
+    required String fileId,
+    String? path,
+    int? fileDescriptor,
+    String? checkpointRoot,
+    required BigInt fileSize,
+  });
 
   /// Answers the pending [RsServerEvent::WebPrepareDownload] event.
   ///

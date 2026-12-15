@@ -2,6 +2,7 @@ import 'dart:io' show Directory, FileSystemException, Platform;
 
 import 'package:flutter/foundation.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart' as path;
 
 Future<String> getDefaultDestinationDirectory() async {
@@ -42,4 +43,12 @@ Future<String> getCacheDirectory() async {
   final dir = await path.getTemporaryDirectory();
   await dir.create(recursive: true);
   return dir.path;
+}
+
+/// Checkpoints must outlive a process restart and must not live in an OS cache.
+Future<String> getBeamCheckpointDirectory() async {
+  final support = await path.getApplicationSupportDirectory();
+  final directory = Directory(p.join(support.path, 'beam', 'checkpoints'));
+  await directory.create(recursive: true);
+  return directory.path;
 }

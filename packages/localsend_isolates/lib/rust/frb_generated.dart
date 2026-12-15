@@ -220,6 +220,7 @@ abstract class RustLibApi extends BaseApi {
     required String fileId,
     String? path,
     int? fileDescriptor,
+    String? checkpointRoot,
     required BigInt fileSize,
   });
 
@@ -336,6 +337,7 @@ abstract class RustLibApi extends BaseApi {
     required bool verifyChecksums,
     required WebParams web,
     String? showToken,
+    String? checkpointRoot,
   });
 
   Future<void> crateApiCryptoVerifyCert({required String cert, required String publicKey});
@@ -1269,6 +1271,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required String fileId,
     String? path,
     int? fileDescriptor,
+    String? checkpointRoot,
     required BigInt fileSize,
   }) {
     final sink = RustStreamSink<double>();
@@ -1283,6 +1286,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             sse_encode_String(fileId, serializer);
             sse_encode_opt_String(path, serializer);
             sse_encode_opt_box_autoadd_i_32(fileDescriptor, serializer);
+            sse_encode_opt_String(checkpointRoot, serializer);
             sse_encode_u_64(fileSize, serializer);
             pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 28, port: port_);
           },
@@ -1291,7 +1295,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             decodeErrorData: null,
           ),
           constMeta: kCrateApiServerRsHttpServerRespondFileUploadConstMeta,
-          argValues: [that, sink, sessionId, fileId, path, fileDescriptor, fileSize],
+          argValues: [that, sink, sessionId, fileId, path, fileDescriptor, checkpointRoot, fileSize],
           apiImpl: this,
         ),
       ),
@@ -1301,7 +1305,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiServerRsHttpServerRespondFileUploadConstMeta => const TaskConstMeta(
     debugName: 'RsHttpServer_respond_file_upload',
-    argNames: ['that', 'sink', 'sessionId', 'fileId', 'path', 'fileDescriptor', 'fileSize'],
+    argNames: ['that', 'sink', 'sessionId', 'fileId', 'path', 'fileDescriptor', 'checkpointRoot', 'fileSize'],
   );
 
   @override
@@ -2305,6 +2309,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required bool verifyChecksums,
     required WebParams web,
     String? showToken,
+    String? checkpointRoot,
   }) {
     return handler.executeNormal(
       NormalTask(
@@ -2321,6 +2326,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           sse_encode_bool(verifyChecksums, serializer);
           sse_encode_box_autoadd_web_params(web, serializer);
           sse_encode_opt_String(showToken, serializer);
+          sse_encode_opt_String(checkpointRoot, serializer);
           pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 63, port: port_);
         },
         codec: SseCodec(
@@ -2328,7 +2334,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           decodeErrorData: sse_decode_AnyhowException,
         ),
         constMeta: kCrateApiServerStartServerConstMeta,
-        argValues: [port, tls, alias, version, deviceModel, deviceType, fingerprint, pin, verifyChecksums, web, showToken],
+        argValues: [port, tls, alias, version, deviceModel, deviceType, fingerprint, pin, verifyChecksums, web, showToken, checkpointRoot],
         apiImpl: this,
       ),
     );
@@ -2336,7 +2342,20 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   TaskConstMeta get kCrateApiServerStartServerConstMeta => const TaskConstMeta(
     debugName: 'start_server',
-    argNames: ['port', 'tls', 'alias', 'version', 'deviceModel', 'deviceType', 'fingerprint', 'pin', 'verifyChecksums', 'web', 'showToken'],
+    argNames: [
+      'port',
+      'tls',
+      'alias',
+      'version',
+      'deviceModel',
+      'deviceType',
+      'fingerprint',
+      'pin',
+      'verifyChecksums',
+      'web',
+      'showToken',
+      'checkpointRoot',
+    ],
   );
 
   @override
@@ -7199,6 +7218,7 @@ class RsHttpServerImpl extends RustOpaque implements RsHttpServer {
     required String fileId,
     String? path,
     int? fileDescriptor,
+    String? checkpointRoot,
     required BigInt fileSize,
   }) => RustLib.instance.api.crateApiServerRsHttpServerRespondFileUpload(
     that: this,
@@ -7206,6 +7226,7 @@ class RsHttpServerImpl extends RustOpaque implements RsHttpServer {
     fileId: fileId,
     path: path,
     fileDescriptor: fileDescriptor,
+    checkpointRoot: checkpointRoot,
     fileSize: fileSize,
   );
 

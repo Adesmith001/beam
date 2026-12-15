@@ -31,9 +31,11 @@ use std::fmt::Debug;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 use std::num::NonZeroUsize;
 use std::ops::Deref;
+use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::OnceLock;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{mpsc, oneshot, Mutex};
+use tokio::sync::{Mutex, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use web::WebState;
@@ -68,6 +70,9 @@ pub(crate) struct V2State {
 
     /// Maps client IPs to the number of failed PIN attempts.
     pub(crate) pin_attempts: Mutex<LruCache<IpAddr, u32>>,
+
+    /// App-private durable storage used only for authenticated Beam uploads.
+    pub(crate) beam_checkpoint_root: OnceLock<PathBuf>,
 }
 
 #[derive(Clone)]
@@ -108,6 +113,7 @@ impl AppState {
                 event_tx: config.event_tx,
                 session: Mutex::new(None),
                 pin_attempts: Mutex::new(LruCache::new(NonZeroUsize::new(200).unwrap())),
+                beam_checkpoint_root: OnceLock::new(),
             })
         });
 
@@ -148,6 +154,14 @@ pub struct ServerHandle {
 }
 
 impl ServerHandle {
+    /// Sets the app-private Beam checkpoint directory before exposing the
+    /// listener to peers. A server instance accepts this configuration once.
+    pub fn set_beam_checkpoint_root(&self, root: PathBuf) -> bool {
+        self.v2
+            .as_ref()
+            .is_some_and(|v2| v2.beam_checkpoint_root.set(root).is_ok())
+    }
+
     /// Replaces the outstanding TLS connection invitation, if supported.
     pub async fn issue_invitation(&self) -> Option<uuid::Uuid> {
         let issuer = self.invitation_issuer.as_ref()?;
@@ -681,6 +695,11 @@ async fn handle_request_inner(mut req: Request<Incoming>) -> Result<Response<Box
         }
         (&Method::POST, "/api/beam/v1/prepare-upload") if state.internal.is_some() => {
             v2::prepare_upload(req, state, client_info, true).await
+        }
+        (&Method::GET, "/api/beam/v1/upload-status") if state.internal.is_some() => {
+            Ok(v2::upload_status(req, state, client_info)
+                .await?
+                .into_response())
         }
         (&Method::POST, "/api/beam/v1/invitation") => {
             invitation::redeem(req, state, client_info).await

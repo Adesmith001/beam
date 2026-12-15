@@ -114,6 +114,26 @@ impl Checkpoint {
         (self.journal.chunks.len() as u64 * CHUNK_SIZE as u64).min(self.journal.total_size)
     }
 
+    /// Digest of the verified prefix, used by the sender to detect a changed
+    /// source before it transmits the remaining bytes.
+    pub fn verified_prefix_sha256(&mut self) -> Result<String> {
+        self.part.seek(SeekFrom::Start(0))?;
+        let mut hasher = Sha256::new();
+        let mut remaining = self.verified_offset();
+        let mut buffer = [0_u8; 64 * 1024];
+        while remaining != 0 {
+            let take = remaining.min(buffer.len() as u64) as usize;
+            let count = self.part.read(&mut buffer[..take])?;
+            if count == 0 {
+                bail!("Beam checkpoint ended before the verified offset");
+            }
+            hasher.update(&buffer[..count]);
+            remaining -= count as u64;
+        }
+        self.part.seek(SeekFrom::Start(self.verified_offset()))?;
+        Ok(crate::crypto::hash::to_hex(&hasher.finalize()))
+    }
+
     pub fn append_chunk(
         &mut self,
         offset: u64,
@@ -143,6 +163,26 @@ impl Checkpoint {
             return Err(error);
         }
         Ok(self.verified_offset())
+    }
+
+    /// Accepts an in-order chunk from an upload that starts at byte zero.
+    /// Already committed chunks are checked against the journal, so retrying
+    /// a broken request does not rewrite them or accept changed source bytes.
+    pub fn accept_replayed_chunk(&mut self, offset: u64, bytes: &[u8]) -> Result<u64> {
+        let expected_len =
+            (self.journal.total_size.saturating_sub(offset)).min(CHUNK_SIZE as u64) as usize;
+        if offset % CHUNK_SIZE as u64 != 0 || expected_len == 0 || bytes.len() != expected_len {
+            bail!("Invalid Beam chunk offset or length");
+        }
+        let digest = sha256_hex(bytes);
+        if offset < self.verified_offset() {
+            let index = (offset / CHUNK_SIZE as u64) as usize;
+            if !self.journal.chunks[index].eq_ignore_ascii_case(&digest) {
+                bail!("Beam source changed after checkpoint");
+            }
+            return Ok(self.verified_offset());
+        }
+        self.append_chunk(offset, bytes, &digest)
     }
 
     pub fn verify_complete(&mut self) -> Result<()> {
@@ -319,6 +359,36 @@ mod tests {
         let key = Checkpoint::key(id, "file");
         assert!(!root.path().join(format!("{key}.part")).exists());
         assert!(!root.path().join(format!("{key}.json")).exists());
+    }
+
+    #[test]
+    fn replay_rejects_changed_source_and_preserves_verified_bytes() {
+        let root = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        let data = vec![17; CHUNK_SIZE + 1];
+        let digest = sha256_hex(&data);
+        let mut checkpoint =
+            Checkpoint::open(root.path(), id, "file", data.len() as u64, &digest).unwrap();
+        checkpoint
+            .accept_replayed_chunk(0, &data[..CHUNK_SIZE])
+            .unwrap();
+        drop(checkpoint);
+
+        let mut checkpoint =
+            Checkpoint::open(root.path(), id, "file", data.len() as u64, &digest).unwrap();
+        assert!(
+            checkpoint
+                .accept_replayed_chunk(0, &vec![18; CHUNK_SIZE])
+                .is_err()
+        );
+        assert_eq!(checkpoint.verified_offset(), CHUNK_SIZE as u64);
+        checkpoint
+            .accept_replayed_chunk(0, &data[..CHUNK_SIZE])
+            .unwrap();
+        checkpoint
+            .accept_replayed_chunk(CHUNK_SIZE as u64, &data[CHUNK_SIZE..])
+            .unwrap();
+        checkpoint.verify_complete().unwrap();
     }
 
     #[test]

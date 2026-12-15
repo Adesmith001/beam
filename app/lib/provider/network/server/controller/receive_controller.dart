@@ -540,7 +540,7 @@ class ReceiveController {
     if (fileNameMap.isEmpty) {
       // nothing selected, the Rust server responds with 204 and creates no session
       // This usually happens for message transfers
-      server.ref.redux(parentIsolateProvider).dispatch(IsolateHttpServerPrepareUploadDecisionAction(config: _buildReceiveConfig(session, {})));
+      server.ref.redux(parentIsolateProvider).dispatch(IsolateHttpServerPrepareUploadDecisionAction(config: _buildReceiveConfig(session, {}, null)));
       closeSession();
       return;
     }
@@ -599,6 +599,22 @@ class ReceiveController {
       return;
     }
 
+    String? checkpointDirectory;
+    if (updatedSession.beamTransferId != null) {
+      try {
+        checkpointDirectory = await getBeamCheckpointDirectory();
+      } catch (error, stackTrace) {
+        _logger.severe('Could not prepare durable Beam checkpoint storage', error, stackTrace);
+        server.ref.redux(parentIsolateProvider).dispatch(IsolateHttpServerPrepareUploadDecisionAction(config: null));
+        closeSession();
+        return;
+      }
+      final current = server.getStateOrNull()?.session;
+      if (current == null || current.sessionId != session.sessionId || current.status != SessionStatus.sending) {
+        return;
+      }
+    }
+
     // Keep the process alive for the whole transfer. Started here because:
     // - the app is still in the foreground, and Android 12+ rejects starting a foreground service
     //   from the background,
@@ -610,7 +626,7 @@ class ReceiveController {
     // and reports back via upload progress/result events.
     server.ref
         .redux(parentIsolateProvider)
-        .dispatch(IsolateHttpServerPrepareUploadDecisionAction(config: _buildReceiveConfig(updatedSession, fileNameMap)));
+        .dispatch(IsolateHttpServerPrepareUploadDecisionAction(config: _buildReceiveConfig(updatedSession, fileNameMap, checkpointDirectory)));
   }
 
   Future<bool> _checkReceiveStorage(String sessionId, Map<String, String> selected) async {
@@ -622,11 +638,13 @@ class ReceiveController {
     try {
       var directBytes = 0;
       var galleryBytes = 0;
+      var checkpointBytes = 0;
       for (final id in selected.keys) {
         final file = session.files[id]?.file;
         if (file == null) {
           continue;
         }
+        checkpointBytes += file.size;
         if (session.saveToGallery && (file.fileType == FileType.image || file.fileType == FileType.video)) {
           galleryBytes += file.size;
         } else {
@@ -640,6 +658,7 @@ class ReceiveController {
       final capacities = await Future.wait([
         if (directBytes > 0) _canStore(session.destinationDirectory, directBytes),
         if (galleryBytes > 0) _canStore(session.cacheDirectory, galleryBytes),
+        if (session.beamTransferId != null && checkpointBytes > 0) _canStore(await getBeamCheckpointDirectory(), checkpointBytes),
       ]);
       final current = server.getStateOrNull()?.session;
       if (current == null ||
@@ -669,12 +688,13 @@ class ReceiveController {
     return available == null || available >= bytes;
   }
 
-  HttpServerReceiveConfig _buildReceiveConfig(ReceiveSessionState session, Map<String, String> fileNameMap) {
+  HttpServerReceiveConfig _buildReceiveConfig(ReceiveSessionState session, Map<String, String> fileNameMap, String? checkpointDirectory) {
     return HttpServerReceiveConfig(
       sessionId: session.sessionId,
       fileNameMap: fileNameMap,
       destinationDirectory: session.destinationDirectory,
       cacheDirectory: session.cacheDirectory,
+      checkpointDirectory: checkpointDirectory,
       saveToGallery: session.saveToGallery,
       androidSdkInt: server.ref.read(deviceInfoProvider).androidSdkInt,
     );

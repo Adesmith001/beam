@@ -31,6 +31,7 @@ pub(crate) struct PendingSessionV2 {
 pub(crate) struct UploadSessionV2 {
     pub(crate) session_id: String,
     pub(crate) beam_transfer_id: Option<uuid::Uuid>,
+    pub(crate) beam_manifest_digest: Option<String>,
 
     /// The IP address of the sender. Uploads are only accepted from this address.
     pub(crate) sender_ip: PeerIp,

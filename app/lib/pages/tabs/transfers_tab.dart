@@ -34,6 +34,7 @@ class TransfersTab extends StatelessWidget {
                     title: t.progressPage.titleSending,
                     sending: true,
                     status: session.status,
+                    canResume: session.remoteSessionId == null && session.status == SessionStatus.finishedWithErrors,
                     progress: _progress(
                       progress,
                       session.sessionId,
@@ -83,6 +84,7 @@ class _TransferTile extends StatelessWidget {
   final String title;
   final bool sending;
   final SessionStatus status;
+  final bool canResume;
   final double? progress;
 
   const _TransferTile({
@@ -91,6 +93,7 @@ class _TransferTile extends StatelessWidget {
     required this.title,
     required this.sending,
     required this.status,
+    this.canResume = false,
     required this.progress,
   });
 
@@ -117,6 +120,13 @@ class _TransferTile extends StatelessWidget {
           if (progress != null) LinearProgressIndicator(value: progress!.clamp(0, 1), semanticsLabel: statusText),
         ],
       ),
+      trailing: canResume
+          ? IconButton(
+              tooltip: t.beam.retry,
+              icon: const Icon(Icons.refresh),
+              onPressed: () => context.ref.notifier(sendProvider).resumeSession(sessionId),
+            )
+          : null,
       onTap: status == SessionStatus.waiting
           ? null
           : () => context.push(() => ProgressPage(showAppBar: true, closeSessionOnClose: false, sessionId: sessionId)),

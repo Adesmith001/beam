@@ -15,6 +15,7 @@ use reqwest::Response;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use thiserror::Error;
 
@@ -168,16 +169,36 @@ impl LsHttpClient {
         progress: impl Fn(u64) + Send + 'static,
         cancel: tokio_util::sync::CancellationToken,
     ) -> Result<(), ClientError> {
-        let body = upload_body(content, progress);
         match self {
             LsHttpClient::V2(client) => {
+                let (offset, prefix_sha256) = tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => return Err(ClientError::Cancelled),
+                    result = async {
+                        if protocol == model::discovery::ProtocolType::Https
+                            && client.supports_beam_manifest(ip, port).await?
+                        {
+                            match client.upload_status(ip, port, session_id, file_id, token).await {
+                                Ok(status) if status.offset <= status.size => Ok((status.offset, Some(status.prefix_sha256))),
+                                Ok(_) => Err(anyhow::anyhow!("Invalid Beam upload status").into()),
+                                Err(ClientError::StatusCode(error)) if error.status == 404 => Ok((0, None)),
+                                Err(error) => Err(error),
+                            }
+                        } else {
+                            Ok((0, None))
+                        }
+                    } => result?,
+                };
+                let body = upload_body(content, progress, offset, prefix_sha256);
                 client
                     .upload(
-                        protocol, ip, port, public_key, session_id, file_id, token, body, cancel,
+                        protocol, ip, port, public_key, session_id, file_id, token, body, offset,
+                        cancel,
                     )
                     .await
             }
             LsHttpClient::V3(client) => {
+                let body = upload_body(content, progress, 0, None);
                 client
                     .upload(
                         protocol, ip, port, public_key, session_id, file_id, token, body, cancel,
@@ -210,13 +231,73 @@ impl LsHttpClient {
 pub(super) fn upload_body(
     content: model::transfer::FileContent,
     progress: impl Fn(u64) + Send + 'static,
+    offset: u64,
+    prefix_sha256: Option<String>,
 ) -> reqwest::Body {
-    let mut sent = 0_u64;
-    let stream = content.into_stream().map(move |chunk| {
-        let chunk = chunk?;
-        sent += chunk.len() as u64;
-        progress(sent);
-        Ok::<Bytes, anyhow::Error>(chunk)
+    struct UploadState<P> {
+        source: model::transfer::FileStream,
+        progress: P,
+        sent: u64,
+        skip: u64,
+        prefix_hash: Sha256,
+        expected_prefix: Option<String>,
+        failed: bool,
+    }
+    let state = UploadState {
+        source: content.into_stream(),
+        progress,
+        sent: offset,
+        skip: offset,
+        prefix_hash: Sha256::new(),
+        expected_prefix: if offset == 0 { None } else { prefix_sha256 },
+        failed: false,
+    };
+    let stream = futures_util::stream::unfold(state, |mut state| async move {
+        if state.failed {
+            return None;
+        }
+        loop {
+            match state.source.next().await {
+                Some(Ok(chunk)) => {
+                    let count = state.skip.min(chunk.len() as u64) as usize;
+                    state.prefix_hash.update(&chunk[..count]);
+                    state.skip -= count as u64;
+                    if state.skip == 0 {
+                        if let Some(expected) = state.expected_prefix.take() {
+                            let actual = crypto::hash::to_hex(&state.prefix_hash.finalize_reset());
+                            if !actual.eq_ignore_ascii_case(&expected) {
+                                state.failed = true;
+                                return Some((
+                                    Err(anyhow::anyhow!("Beam source changed after checkpoint")),
+                                    state,
+                                ));
+                            }
+                        }
+                    }
+                    let chunk = chunk.slice(count..);
+                    if chunk.is_empty() {
+                        continue;
+                    }
+                    state.sent += chunk.len() as u64;
+                    (state.progress)(state.sent);
+                    return Some((Ok::<Bytes, anyhow::Error>(chunk), state));
+                }
+                Some(Err(error)) => {
+                    state.failed = true;
+                    return Some((Err(error.into()), state));
+                }
+                None if state.skip != 0 => {
+                    state.failed = true;
+                    return Some((
+                        Err(anyhow::anyhow!(
+                            "Beam source ended before the verified offset"
+                        )),
+                        state,
+                    ));
+                }
+                None => return None,
+            }
+        }
     });
     reqwest::Body::wrap_stream(stream)
 }

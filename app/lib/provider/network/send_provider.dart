@@ -11,6 +11,7 @@ import 'package:localsend_app/pages/send_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
+import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/message_preview.dart';
@@ -32,19 +33,31 @@ import 'package:logging/logging.dart';
 import 'package:refena_flutter/addons.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uri_content/uri_content.dart';
 import 'package:uuid/uuid.dart';
 
 const _uuid = Uuid();
 final _logger = Logger('Send');
+final sendRecoveryPreferencesProvider = Provider<SharedPreferences?>((ref) => null);
+Future<void> _sendRecoverySaveQueue = Future.value();
 
 /// This provider manages sending files to other devices.
 ///
 /// In contrast to [serverProvider], this provider does not manage a server.
 /// Instead, it only does HTTP requests to other servers.
-final sendProvider = NotifierProvider<SendNotifier, Map<String, SendSessionState>>((ref) {
-  return SendNotifier();
-});
+final sendProvider = NotifierProvider<SendNotifier, Map<String, SendSessionState>>(
+  (ref) {
+    return SendNotifier();
+  },
+  onChanged: (_, sessions, ref) {
+    final preferences = ref.read(sendRecoveryPreferencesProvider);
+    if (preferences == null) return;
+    _sendRecoverySaveQueue = _sendRecoverySaveQueue
+        .then((_) => SendRecoveryStore(preferences).save(sessions))
+        .catchError((Object error, StackTrace stackTrace) => _logger.warning('Could not save send recovery', error, stackTrace));
+  },
+);
 
 class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   SendNotifier();
@@ -61,7 +74,8 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
 
   @override
   Map<String, SendSessionState> init() {
-    return {};
+    final preferences = ref.read(sendRecoveryPreferencesProvider);
+    return preferences == null ? {} : SendRecoveryStore(preferences).restore();
   }
 
   /// The debug observer stringifies the state on every change,
@@ -82,6 +96,20 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     }).toString();
   }
 
+  /// Reprepares an interrupted send with its original Beam transfer and file IDs.
+  /// The receiver authenticates that ID against the certificate and manifest.
+  Future<void> resumeSession(String sessionId) async {
+    final session = state[sessionId];
+    if (session == null || session.remoteSessionId != null || session.status != SessionStatus.finishedWithErrors) return;
+    await startSession(
+      target: session.target,
+      files: const [],
+      background: true,
+      resumedSessionId: sessionId,
+      resumedFiles: session.files,
+    );
+  }
+
   /// Starts a session.
   /// If [background] is true, then the session closes itself on success and no pages will be open
   /// If [background] is false, then this method will open pages by itself and waits for user input to close the session.
@@ -89,17 +117,39 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     required Device target,
     required List<CrossFile> files,
     required bool background,
+    String? resumedSessionId,
+    Map<String, SendingFile>? resumedFiles,
   }) async {
     // Pinned to the device the user picked, so the request is not sent at all
     // if someone else answers on that address.
     final client = ref.read(httpProvider).pinnedTo(target.fingerprint);
-    final sessionId = _uuid.v4();
+    final sessionId = resumedSessionId ?? _uuid.v4();
     client.setBeamTransferId(transferId: sessionId);
     final createChecksums = ref.read(settingsProvider).createChecksums;
+    final resumeHasHashes = resumedFiles?.values.any((file) => file.file.hash != null) ?? false;
 
     // The ids are assigned upfront, so the checksums calculated below
     // can be mapped back to the corresponding file.
-    final selectedFiles = files.map((file) => (id: _uuid.v4(), file: file)).toList();
+    final selectedFiles = [
+      if (resumedFiles == null)
+        for (final file in files) (id: _uuid.v4(), file: file)
+      else
+        for (final entry in resumedFiles.entries)
+          (
+            id: entry.key,
+            file: CrossFile(
+              name: entry.value.file.fileName,
+              fileType: entry.value.file.fileType,
+              size: entry.value.file.size,
+              thumbnail: null,
+              asset: null,
+              path: entry.value.path,
+              bytes: entry.value.bytes,
+              lastModified: entry.value.file.metadata?.lastModified,
+              lastAccessed: entry.value.file.metadata?.lastAccessed,
+            ),
+          ),
+    ];
 
     state = state.updateSession(
       sessionId: sessionId,
@@ -112,21 +162,23 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         files: {
           for (final (:id, :file) in selectedFiles)
             id: SendingFile(
-              file: FileDto(
-                id: id,
-                fileName: file.name,
-                size: file.size,
-                fileType: file.fileType,
-                hash: null,
-                // calculated below
-                preview: files.length == 1 && file.fileType == FileType.text ? createMessagePreview(file.bytes) : null,
-                metadata: file.lastModified != null || file.lastAccessed != null
-                    ? FileMetadata(
-                        lastModified: file.lastModified,
-                        lastAccessed: file.lastAccessed,
-                      )
-                    : null,
-              ),
+              file:
+                  resumedFiles?[id]?.file ??
+                  FileDto(
+                    id: id,
+                    fileName: file.name,
+                    size: file.size,
+                    fileType: file.fileType,
+                    hash: null,
+                    // calculated below
+                    preview: files.length == 1 && file.fileType == FileType.text ? createMessagePreview(file.bytes) : null,
+                    metadata: file.lastModified != null || file.lastAccessed != null
+                        ? FileMetadata(
+                            lastModified: file.lastModified,
+                            lastAccessed: file.lastAccessed,
+                          )
+                        : null,
+                  ),
               token: null,
               thumbnail: file.thumbnail,
               asset: file.asset,
@@ -137,7 +189,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         },
         // Skipping the checksums marks all files as hashed, so the UI does not
         // show the checksum progress.
-        hashedFileCount: createChecksums ? 0 : selectedFiles.length,
+        hashedFileCount: createChecksums || resumeHasHashes ? 0 : selectedFiles.length,
         startTime: null,
         endTime: null,
         sendingTasks: [],
@@ -171,7 +223,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         _logger.fine('Could not confirm Beam transfer support', error);
       }
     }
-    final shouldHashFiles = createChecksums || beamSupported;
+    final shouldHashFiles = createChecksums || beamSupported || resumeHasHashes;
     if (state[sessionId] == null) {
       return;
     }
@@ -202,6 +254,17 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
                     );
               },
             );
+            final previousHash = resumedFiles?[id]?.file.hash;
+            if (previousHash != null && hashes[id] != previousHash) {
+              state = state.updateSession(
+                sessionId: sessionId,
+                state: (s) => s?.copyWith(
+                  status: SessionStatus.finishedWithErrors,
+                  errorMessage: 'The source changed since this transfer started.',
+                ),
+              );
+              return;
+            }
           } catch (e) {
             if (state[sessionId] != null) {
               // Errors caused by the cancellation are not logged.

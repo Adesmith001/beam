@@ -1,5 +1,5 @@
 use super::{ClientError, ResponseExt, ResultWithPublicKey};
-use crate::http::beam::{Capabilities, Manifest, MANIFEST_VERSION};
+use crate::http::beam::{Capabilities, MANIFEST_VERSION, Manifest, UploadStatus};
 use crate::http::client::url::{ApiVersion, TargetUrl};
 use crate::http::dto_v2::{
     InfoResponseDtoV2, PrepareDownloadResponseDtoV2, PrepareUploadRequestDtoV2,
@@ -138,13 +138,11 @@ impl LsHttpClientV2 {
             return Ok(false);
         };
         let supported = match response.status() {
-            StatusCode::OK => {
-                response
-                    .json::<Capabilities>()
-                    .await
-                    .map(|capabilities| capabilities.manifest_versions.contains(&MANIFEST_VERSION))
-                    .unwrap_or(false)
-            }
+            StatusCode::OK => response
+                .json::<Capabilities>()
+                .await
+                .map(|capabilities| capabilities.manifest_versions.contains(&MANIFEST_VERSION))
+                .unwrap_or(false),
             _ => false,
         };
         let _ = self.beam_capability.set((host.to_owned(), port, supported));
@@ -152,7 +150,52 @@ impl LsHttpClientV2 {
     }
 
     pub fn set_beam_transfer_id(&self, id: uuid::Uuid) {
-        *self.beam_transfer_id.lock().expect("Beam transfer ID lock poisoned") = id;
+        *self
+            .beam_transfer_id
+            .lock()
+            .expect("Beam transfer ID lock poisoned") = id;
+    }
+
+    /// Reads the receiver's durable verified offset for an accepted Beam file.
+    /// The request uses the same pinned TLS identity and file token as upload.
+    pub async fn upload_status(
+        &self,
+        host: &str,
+        port: u16,
+        session_id: &str,
+        file_id: &str,
+        token: &str,
+    ) -> Result<UploadStatus, ClientError> {
+        if !self.peer_pinned {
+            return Err(anyhow::anyhow!("Beam upload status requires a pinned peer").into());
+        }
+        let url = TargetUrl {
+            version: ApiVersion::BeamV1,
+            protocol: "https",
+            host: host.to_owned(),
+            port,
+            path: "/upload-status",
+            params: &[
+                ("sessionId", session_id),
+                ("fileId", file_id),
+                ("token", token),
+            ],
+        }
+        .to_string();
+        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+        loop {
+            let response = self.client.get(&url).send().await?;
+            if response.status() == StatusCode::CONFLICT && tokio::time::Instant::now() < deadline {
+                // The receiver may still be closing an aborted request before
+                // it returns the file to Pending for this retry.
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+                continue;
+            }
+            if response.status() != StatusCode::OK {
+                return response.into_error().await;
+            }
+            return Ok(response.json().await?);
+        }
     }
 
     /// Registers with another device for discovery.
@@ -262,7 +305,10 @@ impl LsHttpClientV2 {
         let response = async {
             let manifest = Manifest {
                 manifest_version: MANIFEST_VERSION,
-                transfer_id: *self.beam_transfer_id.lock().expect("Beam transfer ID lock poisoned"),
+                transfer_id: *self
+                    .beam_transfer_id
+                    .lock()
+                    .expect("Beam transfer ID lock poisoned"),
                 upload: payload,
             };
             let enhanced = self.peer_pinned
@@ -360,19 +406,25 @@ impl LsHttpClientV2 {
         file_id: &str,
         token: &str,
         body: reqwest::Body,
+        offset: u64,
         cancel: CancellationToken,
     ) -> Result<(), ClientError> {
+        let offset_value = offset.to_string();
+        let mut params = vec![
+            ("sessionId", session_id),
+            ("fileId", file_id),
+            ("token", token),
+        ];
+        if offset != 0 {
+            params.push(("offset", &offset_value));
+        }
         let url = TargetUrl {
             version: ApiVersion::V2,
             protocol: protocol.as_str(),
             host: ip.to_string(),
             port,
             path: "/upload",
-            params: &[
-                ("sessionId", session_id),
-                ("fileId", file_id),
-                ("token", token),
-            ],
+            params: &params,
         }
         .to_string();
 

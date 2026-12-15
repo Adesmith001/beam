@@ -25,6 +25,7 @@ class HttpServerService {
     required bool verifyChecksums,
     required WebParams web,
     required String? showToken,
+    required String? checkpointRoot,
   }) async {
     if (_server != null) {
       throw StateError('Server already running');
@@ -42,6 +43,7 @@ class HttpServerService {
       verifyChecksums: verifyChecksums,
       web: web,
       showToken: showToken,
+      checkpointRoot: checkpointRoot,
     );
     _server = server;
     return server.listen();
@@ -67,6 +69,7 @@ class HttpServerService {
     required String fileId,
     required String? path,
     required int? fileDescriptor,
+    String? checkpointRoot,
     required int fileSize,
   }) {
     return _requireServer().respondFileUpload(
@@ -74,6 +77,7 @@ class HttpServerService {
       fileId: fileId,
       path: path,
       fileDescriptor: fileDescriptor,
+      checkpointRoot: checkpointRoot,
       fileSize: BigInt.from(fileSize),
     );
   }
