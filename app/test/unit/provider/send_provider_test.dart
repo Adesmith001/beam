@@ -12,6 +12,7 @@ import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/provider/network/send_history_store.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
@@ -272,6 +273,45 @@ void main() {
     expect(restored.files.keys.single, 'stable-file');
     expect(restored.files.values.single.file.hash, 'original-sha256');
     expect(restored.files.values.single.token, isNull);
+  });
+
+  test('send history keeps terminal metadata without source paths or bytes', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final store = SendHistoryStore(preferences);
+    final session = SendSessionState(
+      sessionId: 'send-1',
+      remoteSessionId: 'remote',
+      background: true,
+      status: SessionStatus.finished,
+      target: _createDevice(fingerprint: 'target'),
+      files: {
+        'file': SendingFile(
+          file: const FileDto(id: 'file', fileName: 'report.txt', size: 3, fileType: FileType.text, hash: null, preview: null, metadata: null),
+          token: 'secret-token',
+          thumbnail: null,
+          asset: null,
+          path: '/private/report.txt',
+          bytes: const [1, 2, 3],
+          errorMessage: null,
+        ),
+      },
+      hashedFileCount: 1,
+      startTime: null,
+      endTime: null,
+      sendingTasks: [],
+      errorMessage: null,
+    );
+    await store.record(SendHistoryEntry.fromSession(session, SessionStatus.finished));
+    await store.record(SendHistoryEntry.fromSession(session, SessionStatus.finishedWithErrors));
+    final entries = store.read();
+    expect(entries, hasLength(1));
+    expect(entries.single.status, SessionStatus.finishedWithErrors);
+    expect(entries.single.fileCount, 1);
+    expect(entries.single.totalBytes, 3);
+    final saved = preferences.getStringList(SendHistoryStore.key)!.single;
+    expect(saved, isNot(contains('/private/report.txt')));
+    expect(saved, isNot(contains('secret-token')));
   });
 
   test('retry after relaunch reprepares with the saved manifest identity', () async {

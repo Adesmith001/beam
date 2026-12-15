@@ -11,6 +11,7 @@ import 'package:localsend_app/pages/send_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
+import 'package:localsend_app/provider/network/send_history_store.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
@@ -41,6 +42,7 @@ const _uuid = Uuid();
 final _logger = Logger('Send');
 final sendRecoveryPreferencesProvider = Provider<SharedPreferences?>((ref) => null);
 Future<void> _sendRecoverySaveQueue = Future.value();
+Future<void> _sendHistorySaveQueue = Future.value();
 
 /// This provider manages sending files to other devices.
 ///
@@ -659,6 +661,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       _logger.info('Transfer was canceled.');
     } else {
       final hasError = ref.read(fileTransferProvider).getStatuses(sessionId).any((status) => status == FileStatus.failed);
+      _recordHistory(sessionState, hasError ? SessionStatus.finishedWithErrors : SessionStatus.finished);
       if (!hasError && sessionState.background == true) {
         // close session because everything is fine and it is in background
         closeSession(sessionId);
@@ -859,6 +862,8 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     }
     final remoteSessionId = sessionState.remoteSessionId;
 
+    _recordHistory(sessionState, SessionStatus.canceledBySender);
+
     _cancelRunningRequests(sessionState);
 
     if (remoteSessionId == null) {
@@ -896,6 +901,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     if (sessionState == null) {
       return;
     }
+    _recordHistory(sessionState, SessionStatus.canceledByReceiver);
     TransferNotification.stop(sessionId);
     _cancelRunningRequests(sessionState);
 
@@ -923,11 +929,28 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     }
   }
 
+  void _recordHistory(SendSessionState session, SessionStatus status) {
+    final preferences = ref.read(sendRecoveryPreferencesProvider);
+    if (preferences == null || session.files.isEmpty) return;
+    final entry = SendHistoryEntry.fromSession(session, status);
+    _sendHistorySaveQueue = _sendHistorySaveQueue
+        .then((_) => SendHistoryStore(preferences).record(entry))
+        .catchError((Object error, StackTrace stackTrace) => _logger.warning('Could not save send history', error, stackTrace));
+  }
+
   /// Closes the session
   void closeSession(String sessionId) {
     final sessionState = state[sessionId];
     if (sessionState == null) {
       return;
+    }
+    if (const {
+      SessionStatus.finished,
+      SessionStatus.finishedWithErrors,
+      SessionStatus.canceledBySender,
+      SessionStatus.canceledByReceiver,
+    }.contains(sessionState.status)) {
+      _recordHistory(sessionState, sessionState.status);
     }
     TransferNotification.stop(sessionId);
     _hashCancelTokens.remove(sessionId)?.cancel();
