@@ -1,4 +1,5 @@
 use super::{ClientError, ResponseExt, ResultWithPublicKey};
+use crate::http::beam::{Capabilities, Manifest, MANIFEST_VERSION};
 use crate::http::client::url::{ApiVersion, TargetUrl};
 use crate::http::dto_v2::{
     InfoResponseDtoV2, PrepareDownloadResponseDtoV2, PrepareUploadRequestDtoV2,
@@ -13,6 +14,9 @@ use tokio_util::sync::CancellationToken;
 /// HTTP client for LocalSend Protocol v2.2.
 pub struct LsHttpClientV2 {
     client: reqwest::Client,
+    peer_pinned: bool,
+    beam_capability: tokio::sync::OnceCell<(String, u16, bool)>,
+    beam_transfer_id: std::sync::Mutex<uuid::Uuid>,
 }
 
 impl LsHttpClientV2 {
@@ -67,8 +71,12 @@ impl LsHttpClientV2 {
         expected_fingerprint: Option<String>,
         timeout: Option<std::time::Duration>,
     ) -> Result<Self, ClientError> {
+        let peer_pinned = expected_fingerprint.is_some();
         Ok(Self {
             client: super::create_reqwest_client(private_key, cert, expected_fingerprint, timeout)?,
+            peer_pinned,
+            beam_capability: tokio::sync::OnceCell::new(),
+            beam_transfer_id: std::sync::Mutex::new(uuid::Uuid::new_v4()),
         })
     }
 
@@ -88,7 +96,63 @@ impl LsHttpClientV2 {
             .redirect(reqwest::redirect::Policy::none())
             .build()?;
 
-        Ok(Self { client })
+        Ok(Self {
+            client,
+            peer_pinned: false,
+            beam_capability: tokio::sync::OnceCell::new(),
+            beam_transfer_id: std::sync::Mutex::new(uuid::Uuid::new_v4()),
+        })
+    }
+
+    pub(super) async fn supports_beam_manifest(
+        &self,
+        host: &str,
+        port: u16,
+    ) -> Result<bool, ClientError> {
+        if !self.peer_pinned {
+            return Ok(false);
+        }
+        if let Some((cached_host, cached_port, supported)) = self.beam_capability.get() {
+            if cached_host == host && *cached_port == port {
+                return Ok(*supported);
+            }
+        }
+        let url = TargetUrl {
+            version: ApiVersion::BeamV1,
+            protocol: "https",
+            host: host.to_owned(),
+            port,
+            path: "/capabilities",
+            params: &[],
+        }
+        .to_string();
+        let response = self
+            .client
+            .get(url)
+            .timeout(std::time::Duration::from_secs(3))
+            .send()
+            .await;
+        // Capability discovery is optional. A peer that cannot answer this
+        // endpoint may still accept the standard LocalSend v2 request.
+        let Ok(response) = response else {
+            return Ok(false);
+        };
+        let supported = match response.status() {
+            StatusCode::OK => {
+                response
+                    .json::<Capabilities>()
+                    .await
+                    .map(|capabilities| capabilities.manifest_versions.contains(&MANIFEST_VERSION))
+                    .unwrap_or(false)
+            }
+            _ => false,
+        };
+        let _ = self.beam_capability.set((host.to_owned(), port, supported));
+        Ok(supported)
+    }
+
+    pub fn set_beam_transfer_id(&self, id: uuid::Uuid) {
+        *self.beam_transfer_id.lock().expect("Beam transfer ID lock poisoned") = id;
     }
 
     /// Registers with another device for discovery.
@@ -192,25 +256,42 @@ impl LsHttpClientV2 {
             Some(pin) => &[("pin", pin)],
             None => &[],
         };
-        let url = TargetUrl {
-            version: ApiVersion::V2,
-            protocol: protocol.as_str(),
-            host: ip.to_string(),
-            port,
-            path: "/prepare-upload",
-            params: pin_params,
-        }
-        .to_string();
-
         // Cancellation must also cover reading the response body: a receiver
         // that stalls after sending the headers would otherwise keep the
         // cancelled request alive.
         let response = async {
+            let manifest = Manifest {
+                manifest_version: MANIFEST_VERSION,
+                transfer_id: *self.beam_transfer_id.lock().expect("Beam transfer ID lock poisoned"),
+                upload: payload,
+            };
+            let enhanced = self.peer_pinned
+                && protocol == ProtocolType::Https
+                && self.supports_beam_manifest(ip, port).await?;
+            if enhanced {
+                manifest
+                    .validate()
+                    .map_err(|message| anyhow::anyhow!(message))?;
+            }
+            let (version, body) = if enhanced {
+                (ApiVersion::BeamV1, serde_json::to_string(&manifest)?)
+            } else {
+                (ApiVersion::V2, serde_json::to_string(&manifest.upload)?)
+            };
+            let url = TargetUrl {
+                version,
+                protocol: protocol.as_str(),
+                host: ip.to_string(),
+                port,
+                path: "/prepare-upload",
+                params: pin_params,
+            }
+            .to_string();
             let res = self
                 .client
                 .post(&url)
                 .header("Content-Type", "application/json")
-                .body(serde_json::to_string(&payload)?)
+                .body(body)
                 .send()
                 .await?;
 

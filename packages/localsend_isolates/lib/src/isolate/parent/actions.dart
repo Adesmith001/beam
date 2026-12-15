@@ -282,11 +282,13 @@ class IsolateHttpUploadActionResult {
 }
 
 class IsolateHttpUploadFilesAction extends ReduxActionWithResult<IsolateController, ParentIsolateState, IsolateHttpUploadActionResult> {
+  final String localSessionId;
   final String? remoteSessionId;
   final List<HttpUploadFile> files;
   final Device device;
 
   IsolateHttpUploadFilesAction({
+    required this.localSessionId,
     required this.remoteSessionId,
     required this.files,
     required this.device,
@@ -301,6 +303,7 @@ class IsolateHttpUploadFilesAction extends ReduxActionWithResult<IsolateControll
     final taskId = IdProvider.instance.getNextId();
     final events = connection.sendWrappedTaskAndListenStream(
       task: HttpUploadFilesTask(
+        localSessionId: localSessionId,
         remoteSessionId: remoteSessionId,
         files: files,
         device: device,

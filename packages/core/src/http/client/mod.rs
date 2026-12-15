@@ -64,6 +64,13 @@ impl ClientError {
 }
 
 impl LsHttpClient {
+    /// Assigns the app's durable send-session ID to Beam manifests.
+    pub fn set_beam_transfer_id(&self, id: uuid::Uuid) {
+        if let LsHttpClient::V2(client) = self {
+            client.set_beam_transfer_id(id);
+        }
+    }
+
     /// Creates a client for the given protocol version.
     ///
     /// `expected_fingerprint` pins the peer to the certificate with that
@@ -112,6 +119,14 @@ impl LsHttpClient {
                 })
             }
             LsHttpClient::V3(client) => client.register(protocol, ip, port, payload).await,
+        }
+    }
+
+    /// Whether this pinned TLS peer accepts the current Beam manifest.
+    pub async fn supports_beam_manifest(&self, host: &str, port: u16) -> Result<bool, ClientError> {
+        match self {
+            LsHttpClient::V2(client) => client.supports_beam_manifest(host, port).await,
+            LsHttpClient::V3(_) => Ok(false),
         }
     }
 

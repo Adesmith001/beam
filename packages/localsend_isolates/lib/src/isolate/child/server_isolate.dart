@@ -192,6 +192,7 @@ class HttpServerRegisterEvent extends HttpServerEvent {
 class HttpServerPrepareUploadEvent extends HttpServerEvent {
   /// The session ID the upload session will have when the request is accepted.
   final String sessionId;
+  final String? beamTransferId;
   final String ip;
   final RegisterDtoV2 info;
 
@@ -211,6 +212,7 @@ class HttpServerPrepareUploadEvent extends HttpServerEvent {
 
   HttpServerPrepareUploadEvent({
     required this.sessionId,
+    required this.beamTransferId,
     required this.ip,
     required this.info,
     required this.senderFingerprint,
@@ -223,11 +225,13 @@ class HttpServerPrepareUploadEvent extends HttpServerEvent {
 /// isolate only needs to update its view of the session.
 class HttpServerFileUploadEvent extends HttpServerEvent {
   final String sessionId;
+  final String? beamTransferId;
   final String fileId;
   final FileDto file;
 
   HttpServerFileUploadEvent({
     required this.sessionId,
+    required this.beamTransferId,
     required this.fileId,
     required this.file,
   });
@@ -462,20 +466,28 @@ Future<void> setupHttpServerIsolate(
               switch (event) {
                 case RsServerEvent_Register(:final ip, :final info):
                   emit(HttpServerRegisterEvent(ip: ip, info: info));
-                case RsServerEvent_PrepareUpload(:final sessionId, :final ip, :final info, :final senderFingerprint, :final files):
+                case RsServerEvent_PrepareUpload(
+                  :final sessionId,
+                  :final beamTransferId,
+                  :final ip,
+                  :final info,
+                  :final senderFingerprint,
+                  :final files,
+                ):
                   // The Rust server is the authority on the single-session
                   // invariant: a new request means the old session is over.
                   holder.session = null;
                   emit(
                     HttpServerPrepareUploadEvent(
                       sessionId: sessionId,
+                      beamTransferId: beamTransferId,
                       ip: ip,
                       info: info,
                       senderFingerprint: senderFingerprint,
                       files: files,
                     ),
                   );
-                case RsServerEvent_FileUpload(:final sessionId, :final fileId, :final file):
+                case RsServerEvent_FileUpload(:final sessionId, :final beamTransferId, :final fileId, :final file):
                   final session = holder.session;
                   if (session == null || session.config.sessionId != sessionId || !session.config.fileNameMap.containsKey(fileId)) {
                     _logger.warning('Rejecting upload of file $fileId: no matching active session');
@@ -495,6 +507,7 @@ Future<void> setupHttpServerIsolate(
                     emit(
                       HttpServerFileUploadEvent(
                         sessionId: sessionId,
+                        beamTransferId: beamTransferId,
                         fileId: fileId,
                         file: file,
                       ),

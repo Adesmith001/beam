@@ -256,9 +256,17 @@ mod tests {
 
     #[test]
     fn formats_nanosecond_timestamp() {
-        let time = SystemTime::UNIX_EPOCH + Duration::from_nanos(123_456_789);
+        // Windows SystemTime uses FILETIME's 100 ns ticks; other platforms
+        // can preserve the full nanosecond value.
+        let nanos = if cfg!(windows) { 123_456_700 } else { 123_456_789 };
+        let expected = if cfg!(windows) {
+            "1970-01-01T00:00:00.1234567Z"
+        } else {
+            "1970-01-01T00:00:00.123456789Z"
+        };
+        let time = SystemTime::UNIX_EPOCH + Duration::from_nanos(nanos);
         let formatted = format_timestamp(time).unwrap();
-        assert_eq!(formatted, "1970-01-01T00:00:00.123456789Z");
+        assert_eq!(formatted, expected);
         assert_eq!(parse_timestamp(&formatted), Some(time));
     }
 

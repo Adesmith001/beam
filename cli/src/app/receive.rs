@@ -167,6 +167,7 @@ impl App {
                 sender_fingerprint,
                 files,
                 decision_tx,
+                ..
             } => {
                 // Queued by a server that has since been stopped (e.g. a web
                 // mode toggle): the sender is gone, and `verified` below would
@@ -265,6 +266,7 @@ impl App {
                 file_id,
                 file,
                 target_tx,
+                ..
             } => self.handle_file_upload(session_id, file_id, file, target_tx),
             ServerEventV2::SessionEnd { session_id, reason } => {
                 let Some(session) = self

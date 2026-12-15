@@ -23,15 +23,18 @@ pub(crate) struct PendingSessionV2 {
 
     /// The IP address of the sender. Only this address may cancel the request.
     pub(crate) sender_ip: PeerIp,
+    pub(crate) beam_sender_cert: Option<Vec<u8>>,
 
     pub(crate) cancel: CancellationToken,
 }
 
 pub(crate) struct UploadSessionV2 {
     pub(crate) session_id: String,
+    pub(crate) beam_transfer_id: Option<uuid::Uuid>,
 
     /// The IP address of the sender. Uploads are only accepted from this address.
     pub(crate) sender_ip: PeerIp,
+    pub(crate) beam_sender_cert: Option<Vec<u8>>,
 
     /// The accepted files, mapped by file ID.
     pub(crate) files: HashMap<String, SessionFileV2>,

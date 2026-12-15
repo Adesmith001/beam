@@ -102,6 +102,9 @@ struct TestServer {
     port: u16,
     /// Requests that reached the application layer.
     prepare_uploads: Arc<Mutex<Vec<String>>>,
+    prepared_paths: Arc<Mutex<Vec<String>>>,
+    beam_transfer_ids: Arc<Mutex<Vec<Option<uuid::Uuid>>>>,
+    upload_transfer_ids: Arc<Mutex<Vec<Option<uuid::Uuid>>>>,
     /// The `sender_fingerprint` of every `PrepareUpload` event.
     sender_fingerprints: Arc<Mutex<Vec<Option<String>>>>,
     /// The claimed fingerprint of every `Register` event.
@@ -119,16 +122,32 @@ async fn start_tls_server(identity: &Identity) -> TestServer {
 /// Starts a test server over TLS, optionally with the web pages enabled
 /// (which makes the client certificate optional).
 async fn start_tls_server_with_web(identity: &Identity, web: WebConfig) -> TestServer {
+    start_tls_server_with_capabilities(identity, web, false, true).await
+}
+
+async fn start_tls_server_with_capabilities(
+    identity: &Identity,
+    web: WebConfig,
+    beam: bool,
+    verify_checksums: bool,
+) -> TestServer {
     let _ = tracing_subscriber::fmt().with_test_writer().try_init();
     let prepare_uploads: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let prepared_paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let beam_transfer_ids: Arc<Mutex<Vec<Option<uuid::Uuid>>>> = Arc::new(Mutex::new(Vec::new()));
+    let upload_transfer_ids: Arc<Mutex<Vec<Option<uuid::Uuid>>>> = Arc::new(Mutex::new(Vec::new()));
     let sender_fingerprints: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
     let registers: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let received: Arc<Mutex<Vec<(String, Vec<u8>)>>> = Arc::new(Mutex::new(Vec::new()));
 
     let (event_tx, mut event_rx) = mpsc::channel::<ServerEventV2>(16);
+    let (internal_tx, _internal_rx) = mpsc::channel(1);
 
     tokio::spawn({
         let prepare_uploads = prepare_uploads.clone();
+        let prepared_paths = prepared_paths.clone();
+        let beam_transfer_ids = beam_transfer_ids.clone();
+        let upload_transfer_ids = upload_transfer_ids.clone();
         let sender_fingerprints = sender_fingerprints.clone();
         let registers = registers.clone();
         let received = received.clone();
@@ -139,23 +158,30 @@ async fn start_tls_server_with_web(identity: &Identity, web: WebConfig) -> TestS
                         registers.lock().await.push(info.fingerprint);
                     }
                     ServerEventV2::PrepareUpload {
+                        beam_transfer_id,
                         sender_fingerprint,
                         files,
                         decision_tx,
                         ..
                     } => {
                         sender_fingerprints.lock().await.push(sender_fingerprint);
+                        beam_transfer_ids.lock().await.push(beam_transfer_id);
                         prepare_uploads
                             .lock()
                             .await
                             .extend(files.keys().cloned().collect::<Vec<_>>());
+                        prepared_paths
+                            .lock()
+                            .await
+                            .extend(files.values().map(|file| file.file_name.clone()));
                         let _ = decision_tx.send(PrepareUploadDecisionV2::Accept(
                             files.keys().cloned().collect(),
                         ));
                     }
                     ServerEventV2::FileUpload {
-                        file_id, target_tx, ..
+                        beam_transfer_id, file_id, file, target_tx, ..
                     } => {
+                        upload_transfer_ids.lock().await.push(beam_transfer_id);
                         let received = received.clone();
                         let (binary_tx, mut binary_rx) = mpsc::channel(16);
                         let (result_tx, result_rx) = oneshot::channel();
@@ -168,8 +194,13 @@ async fn start_tls_server_with_web(identity: &Identity, web: WebConfig) -> TestS
                             while let Some(chunk) = binary_rx.recv().await {
                                 bytes.extend_from_slice(&chunk);
                             }
+                            let complete = bytes.len() as u64 == file.size;
                             received.lock().await.push((file_id, bytes));
-                            let _ = result_tx.send(Ok(()));
+                            let _ = result_tx.send(if complete {
+                                Ok(())
+                            } else {
+                                Err("Upload ended before all bytes arrived".to_owned())
+                            });
                         });
                     }
                     _ => {}
@@ -194,10 +225,13 @@ async fn start_tls_server_with_web(identity: &Identity, web: WebConfig) -> TestS
             device_type: None,
             token: identity.fingerprint.clone(),
         },
-        None,
+        beam.then_some(InternalConfig {
+            show_token: uuid::Uuid::new_v4().to_string(),
+            event_tx: internal_tx,
+        }),
         Some(ServerConfigV2 {
             pin: None,
-            verify_checksums: true,
+            verify_checksums,
             event_tx,
         }),
         web,
@@ -209,6 +243,9 @@ async fn start_tls_server_with_web(identity: &Identity, web: WebConfig) -> TestS
     TestServer {
         port: handle.port(),
         prepare_uploads,
+        prepared_paths,
+        beam_transfer_ids,
+        upload_transfer_ids,
         sender_fingerprints,
         registers,
         received,
@@ -259,6 +296,164 @@ fn prepare_upload_request(sender: &Identity, files: &[FileDto]) -> PrepareUpload
             .map(|file| (file.id.clone(), file.clone()))
             .collect(),
     }
+}
+
+#[tokio::test]
+async fn beam_negotiation_requires_integrity_and_falls_back_for_stock_peers() {
+    let identity = generate_identity();
+    let sender = generate_identity();
+    let other_sender = generate_identity();
+    for beam in [false, true] {
+        let server = start_tls_server_with_capabilities(&identity, WebConfig::default(), beam, false).await;
+        let pinned = client(&sender, Some(&identity.fingerprint));
+        let app_session_id = uuid::Uuid::new_v4();
+        pinned.set_beam_transfer_id(app_session_id);
+        let mut file = file_dto("file-a", 5);
+        file.file_name = "folder/file.bin".to_owned();
+        file.sha256 = Some(localsend::crypto::hash::sha256_hex(b"hello"));
+        let response = pinned
+            .prepare_upload(
+                ProtocolType::Https,
+                "127.0.0.1",
+                server.port,
+                None,
+                prepare_upload_request(&sender, &[file]),
+                None,
+                CancellationToken::new(),
+            )
+            .await
+            .unwrap()
+            .response
+            .unwrap();
+        assert_eq!(server.beam_transfer_ids.lock().await.as_slice(), &[beam.then_some(app_session_id)]);
+        let token = &response.files["file-a"];
+        if beam {
+            let other = client(&other_sender, Some(&identity.fingerprint));
+            let (result, _) = upload_bytes(&other, server.port, &response.session_id, "file-a", token, b"hello").await;
+            assert!(matches!(result, Err(ClientError::StatusCode(error)) if error.status == 403));
+        }
+        let (result, _) = upload_bytes(&pinned, server.port, &response.session_id, "file-a", token, b"world").await;
+        if beam {
+            assert!(matches!(result, Err(ClientError::StatusCode(error)) if error.status == 422));
+            let (result, _) = upload_bytes(&pinned, server.port, &response.session_id, "file-a", token, b"hello").await;
+            result.unwrap();
+        } else {
+            result.unwrap();
+        }
+        let expected = beam.then_some(app_session_id);
+        let attempts = if beam { 2 } else { 1 };
+        assert_eq!(server.upload_transfer_ids.lock().await.as_slice(), vec![expected; attempts].as_slice());
+    }
+}
+
+#[tokio::test]
+async fn beam_manifest_streams_mixed_files_and_preserves_relative_paths() {
+    let receiver = generate_identity();
+    let sender = generate_identity();
+    let server = start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
+    let client = client(&sender, Some(&receiver.fingerprint));
+    let cases = [
+        ("photo", "Pictures/Trip/photo.jpg", b"jpeg bytes".to_vec()),
+        ("empty", "Documents/empty.txt", Vec::new()),
+        (
+            "large",
+            "Documents/archive/data.bin",
+            (0..4 * 1024 * 1024).map(|index| (index % 251) as u8).collect(),
+        ),
+    ];
+    let files: Vec<FileDto> = cases
+        .iter()
+        .map(|(id, path, bytes)| {
+            let mut file = file_dto(id, bytes.len() as u64);
+            file.file_name = (*path).to_owned();
+            file.sha256 = Some(localsend::crypto::hash::sha256_hex(bytes));
+            file
+        })
+        .collect();
+    let response = client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &files),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+
+    for (id, _, bytes) in &cases {
+        let token = &response.files[*id];
+        upload_bytes(&client, server.port, &response.session_id, id, token, bytes)
+            .await
+            .0
+            .unwrap();
+    }
+    let mut paths = server.prepared_paths.lock().await.clone();
+    paths.sort();
+    let mut expected_paths: Vec<String> = cases.iter().map(|(_, path, _)| (*path).to_owned()).collect();
+    expected_paths.sort();
+    assert_eq!(paths, expected_paths);
+    let received = server.received.lock().await;
+    for (id, _, bytes) in &cases {
+        assert_eq!(received.iter().find(|(actual_id, _)| actual_id == id).unwrap().1, *bytes);
+    }
+}
+
+#[tokio::test]
+async fn beam_peer_never_downgrades_an_invalid_manifest() {
+    let receiver = generate_identity();
+    let sender = generate_identity();
+    let server = start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
+    let client = client(&sender, Some(&receiver.fingerprint));
+    let mut file = file_dto("missing-hash", 5);
+    file.file_name = "folder/file.txt".to_owned();
+    let result = client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(matches!(result, Err(ClientError::Other(_))));
+    assert!(server.prepare_uploads.lock().await.is_empty());
+}
+
+#[tokio::test]
+async fn beam_session_retries_a_broken_upload_without_new_consent() {
+    let receiver = generate_identity();
+    let sender = generate_identity();
+    let server = start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
+    let client = client(&sender, Some(&receiver.fingerprint));
+    let mut file = file_dto("retry", 5);
+    file.sha256 = Some(localsend::crypto::hash::sha256_hex(b"hello"));
+    let response = client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+    let token = &response.files["retry"];
+    let (first, _) = upload_bytes(&client, server.port, &response.session_id, "retry", token, b"he").await;
+    assert!(first.is_err());
+    let (second, _) = upload_bytes(&client, server.port, &response.session_id, "retry", token, b"hello").await;
+    second.unwrap();
+    assert_eq!(server.received.lock().await.last().unwrap().1, b"hello");
 }
 
 /// Uploads `bytes` and returns how many bytes were actually read from the

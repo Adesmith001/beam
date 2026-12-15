@@ -94,6 +94,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     // if someone else answers on that address.
     final client = ref.read(httpProvider).pinnedTo(target.fingerprint);
     final sessionId = _uuid.v4();
+    client.setBeamTransferId(transferId: sessionId);
     final createChecksums = ref.read(settingsProvider).createChecksums;
 
     // The ids are assigned upfront, so the checksums calculated below
@@ -162,7 +163,22 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     // Calculate the checksums which are part of the request.
     // The files are read and hashed in Rust, one file after another.
     final hashes = <String, String>{};
-    if (createChecksums) {
+    var beamSupported = false;
+    if (target.https && target.ip != null) {
+      try {
+        beamSupported = await client.supportsBeamManifest(ip: target.ip!, port: target.port);
+      } catch (error) {
+        _logger.fine('Could not confirm Beam transfer support', error);
+      }
+    }
+    final shouldHashFiles = createChecksums || beamSupported;
+    if (state[sessionId] == null) {
+      return;
+    }
+    if (shouldHashFiles) {
+      if (!createChecksums) {
+        state = state.updateSession(sessionId: sessionId, state: (session) => session?.copyWith(hashedFileCount: 0));
+      }
       final hashCancelToken = rust_cancel.createCancellationToken();
       _hashCancelTokens[sessionId] = hashCancelToken;
       try {
@@ -188,10 +204,18 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             );
           } catch (e) {
             if (state[sessionId] != null) {
-              // Sending the checksum is optional, so a file that cannot be read
-              // here still gets a chance to be sent.
               // Errors caused by the cancellation are not logged.
               _logger.warning('Could not calculate the checksum of ${file.name}', e);
+              if (beamSupported) {
+                state = state.updateSession(
+                  sessionId: sessionId,
+                  state: (s) => s?.copyWith(
+                    status: SessionStatus.finishedWithErrors,
+                    errorMessage: 'Could not read ${file.name} to verify its contents.',
+                  ),
+                );
+                return;
+              }
             }
           }
 
@@ -676,6 +700,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         .redux(parentIsolateProvider)
         .dispatchTakeResult(
           IsolateHttpUploadFilesAction(
+            localSessionId: sessionId,
             remoteSessionId: sessionState.remoteSessionId,
             files: uploadFiles,
             device: sessionState.target,

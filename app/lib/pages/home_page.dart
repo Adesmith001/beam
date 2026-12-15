@@ -6,11 +6,11 @@ import 'package:localsend_app/config/init.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
-import 'package:localsend_app/pages/receive_history_page.dart';
 import 'package:localsend_app/pages/tabs/files_tab.dart';
 import 'package:localsend_app/pages/tabs/receive_tab.dart';
 import 'package:localsend_app/pages/tabs/send_tab.dart';
 import 'package:localsend_app/pages/tabs/settings_tab.dart';
+import 'package:localsend_app/pages/tabs/transfers_tab.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
@@ -175,7 +175,7 @@ class _HomePageState extends State<HomePage> with Refena {
                           const SendTab(),
                         ],
                         const SettingsTab(),
-                        if (isBeamMobile) const ReceiveHistoryPage(embedded: true),
+                        if (isBeamMobile) const TransfersTab(),
                       ],
                     ),
                     if (_dragAndDropIndicator)

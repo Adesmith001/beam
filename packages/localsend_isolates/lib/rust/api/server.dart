@@ -265,6 +265,9 @@ sealed class RsServerEvent with _$RsServerEvent {
   const factory RsServerEvent.prepareUpload({
     /// The session ID the upload session will have when the request is accepted.
     required String sessionId,
+
+    /// Stable Beam transfer ID; absent for standard LocalSend requests.
+    String? beamTransferId,
     required String ip,
     required RegisterDtoV2 info,
 
@@ -281,6 +284,7 @@ sealed class RsServerEvent with _$RsServerEvent {
   /// An accepted file is being uploaded via `POST /api/localsend/v2/upload`.
   const factory RsServerEvent.fileUpload({
     required String sessionId,
+    String? beamTransferId,
     required String fileId,
     required FileDto file,
   }) = RsServerEvent_FileUpload;
