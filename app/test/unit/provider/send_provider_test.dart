@@ -317,9 +317,12 @@ void main() {
   });
 
   test('queued send can be removed before it contacts a receiver', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
     final client = _HttpClient();
     final ref = RefenaContainer(
       overrides: [
+        sendRecoveryPreferencesProvider.overrideWithValue(preferences),
         settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
         httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
         deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
@@ -359,6 +362,10 @@ void main() {
     final queued = ref.read(queuedSendProvider);
     expect(queued, hasLength(1));
     expect(client.prepareCalls, 1);
+    await SendRecoveryStore(preferences).save(ref.read(sendProvider));
+    final recovered = SendRecoveryStore(preferences).restore()[queued.single.id];
+    expect(recovered?.files.values.single.bytes, [97]);
+    expect(recovered?.status, SessionStatus.finishedWithErrors);
     ref.notifier(sendProvider).cancelQueuedSession(queued.single.id);
     expect(ref.read(queuedSendProvider), isEmpty);
     client.prepareUploadResponse.complete(

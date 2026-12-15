@@ -152,6 +152,46 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     Map<String, SendingFile>? resumedFiles,
   }) async {
     final sessionId = resumedSessionId ?? _uuid.v4();
+    final selectedFiles = resumedFiles == null ? [for (final file in files) (id: _uuid.v4(), file: file)] : null;
+    if (selectedFiles != null) {
+      state = state.updateSession(
+        sessionId: sessionId,
+        state: (_) => SendSessionState(
+          sessionId: sessionId,
+          remoteSessionId: null,
+          background: background,
+          status: SessionStatus.waiting,
+          target: target,
+          files: {
+            for (final (:id, :file) in selectedFiles)
+              id: SendingFile(
+                file: FileDto(
+                  id: id,
+                  fileName: file.name,
+                  size: file.size,
+                  fileType: file.fileType,
+                  hash: null,
+                  preview: null,
+                  metadata: file.lastModified != null || file.lastAccessed != null
+                      ? FileMetadata(lastModified: file.lastModified, lastAccessed: file.lastAccessed)
+                      : null,
+                ),
+                token: null,
+                thumbnail: file.thumbnail,
+                asset: file.asset,
+                path: file.path,
+                bytes: file.bytes,
+                errorMessage: null,
+              ),
+          },
+          hashedFileCount: 0,
+          startTime: null,
+          endTime: null,
+          sendingTasks: [],
+          errorMessage: null,
+        ),
+      );
+    }
     final previousTurn = _sendTurn;
     final turnFinished = Completer<void>();
     _sendTurn = turnFinished.future;
@@ -166,6 +206,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         background: background,
         sessionId: sessionId,
         resumedFiles: resumedFiles,
+        selectedFilesOverride: selectedFiles,
       );
     } finally {
       ref.notifier(queuedSendProvider).remove(sessionId);
@@ -178,6 +219,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     if (!ref.read(queuedSendProvider).any((job) => job.id == sessionId)) return;
     _cancelledQueued.add(sessionId);
     ref.notifier(queuedSendProvider).remove(sessionId);
+    state = state.removeSession(ref, sessionId);
   }
 
   Future<void> _runSession({
@@ -186,6 +228,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     required bool background,
     required String sessionId,
     Map<String, SendingFile>? resumedFiles,
+    List<({String id, CrossFile file})>? selectedFilesOverride,
   }) async {
     // Pinned to the device the user picked, so the request is not sent at all
     // if someone else answers on that address.
@@ -196,26 +239,28 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
 
     // The ids are assigned upfront, so the checksums calculated below
     // can be mapped back to the corresponding file.
-    final selectedFiles = [
-      if (resumedFiles == null)
-        for (final file in files) (id: _uuid.v4(), file: file)
-      else
-        for (final entry in resumedFiles.entries)
-          (
-            id: entry.key,
-            file: CrossFile(
-              name: entry.value.file.fileName,
-              fileType: entry.value.file.fileType,
-              size: entry.value.file.size,
-              thumbnail: null,
-              asset: null,
-              path: entry.value.path,
-              bytes: entry.value.bytes,
-              lastModified: entry.value.file.metadata?.lastModified,
-              lastAccessed: entry.value.file.metadata?.lastAccessed,
-            ),
-          ),
-    ];
+    final selectedFiles =
+        selectedFilesOverride ??
+        [
+          if (resumedFiles == null)
+            for (final file in files) (id: _uuid.v4(), file: file)
+          else
+            for (final entry in resumedFiles.entries)
+              (
+                id: entry.key,
+                file: CrossFile(
+                  name: entry.value.file.fileName,
+                  fileType: entry.value.file.fileType,
+                  size: entry.value.file.size,
+                  thumbnail: null,
+                  asset: null,
+                  path: entry.value.path,
+                  bytes: entry.value.bytes,
+                  lastModified: entry.value.file.metadata?.lastModified,
+                  lastAccessed: entry.value.file.metadata?.lastAccessed,
+                ),
+              ),
+        ];
 
     state = state.updateSession(
       sessionId: sessionId,
