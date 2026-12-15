@@ -336,6 +336,7 @@ pub(crate) async fn prepare_upload(
                 && session.beam_transfer_id == beam_transfer_id
                 && session.beam_sender_cert == beam_sender_cert
                 && session.beam_manifest_digest == beam_manifest_digest
+                && !session.cancel.is_cancelled()
                 && session
                     .files
                     .values()
@@ -448,6 +449,7 @@ pub(crate) async fn prepare_upload(
             session_id: session_id.clone(),
             beam_transfer_id,
             beam_manifest_digest,
+            cancel: CancellationToken::new(),
             sender_ip: client_info.ip,
             beam_sender_cert,
             files,
@@ -493,7 +495,7 @@ pub(crate) async fn upload(
         .unwrap_or(0);
 
     // Validate the request and mark the file as in progress.
-    let (file_dto, verify_checksums, beam_transfer_id) = {
+    let (file_dto, verify_checksums, beam_transfer_id, session_cancel) = {
         let mut slot = v2.session.lock().await;
         let Some(SessionStateV2::Active(session)) = slot.as_mut() else {
             return Err(invalid_token_error());
@@ -501,6 +503,7 @@ pub(crate) async fn upload(
         if session.session_id != *session_id
             || session.sender_ip != client_info.ip
             || !client_info.matches_beam_certificate(session.beam_sender_cert.as_deref())
+            || session.cancel.is_cancelled()
         {
             return Err(invalid_token_error());
         }
@@ -517,6 +520,7 @@ pub(crate) async fn upload(
             file.dto.clone(),
             v2.verify_checksums || session.beam_sender_cert.is_some(),
             session.beam_transfer_id,
+            session.cancel.clone(),
         )
     };
 
@@ -553,7 +557,12 @@ pub(crate) async fn upload(
         return Err(AppError::Status(StatusCode::INTERNAL_SERVER_ERROR));
     }
 
-    let Ok(target) = target_rx.await else {
+    let target = tokio::select! {
+        biased;
+        _ = session_cancel.cancelled() => None,
+        result = target_rx => result.ok(),
+    };
+    let Some(target) = target else {
         upload_guard.finish(SaveResult::Failed).await;
         return Err(AppError::Status(StatusCode::INTERNAL_SERVER_ERROR));
     };
@@ -565,6 +574,7 @@ pub(crate) async fn upload(
         expected_sha256.as_deref(),
         timestamps,
         resume_offset,
+        session_cancel,
     )
     .await;
 
@@ -605,6 +615,7 @@ pub(crate) async fn upload_status(
         if session.session_id != *session_id
             || session.sender_ip != client_info.ip
             || !client_info.matches_beam_certificate(session.beam_sender_cert.as_deref())
+            || session.cancel.is_cancelled()
         {
             return Err(invalid_token_error());
         }
@@ -697,21 +708,7 @@ pub(crate) async fn cancel(
     }
 
     if let Some(session_id) = session_id {
-        let cancelled = {
-            let mut slot = v2.session.lock().await;
-            match slot.as_ref() {
-                Some(SessionStateV2::Active(session))
-                    if session.session_id == *session_id
-                        && session.sender_ip == client_info.ip
-                        && client_info
-                            .matches_beam_certificate(session.beam_sender_cert.as_deref()) =>
-                {
-                    *slot = None;
-                    true
-                }
-                _ => false,
-            }
-        };
+        let cancelled = cancel_active_session(&v2, session_id, Some(&client_info)).await;
 
         if cancelled {
             tracing::info!("Upload session cancelled by sender: {session_id}");
@@ -723,6 +720,26 @@ pub(crate) async fn cancel(
                 })
                 .await;
         } else {
+            let active_match = {
+                let slot = v2.session.lock().await;
+                match slot.as_ref() {
+                    Some(SessionStateV2::Active(session)) if session.session_id == *session_id => {
+                        Some(
+                            session.sender_ip == client_info.ip
+                                && client_info
+                                    .matches_beam_certificate(session.beam_sender_cert.as_deref()),
+                        )
+                    }
+                    _ => None,
+                }
+            };
+            if let Some(authorized) = active_match {
+                return if authorized {
+                    Ok(Response::new(empty_body()))
+                } else {
+                    Err(invalid_token_error())
+                };
+            }
             // Not one of our upload sessions: the remote device may be
             // cancelling a transfer this application is sending to it.
             let _ = v2
@@ -736,6 +753,72 @@ pub(crate) async fn cancel(
     }
 
     Ok(Response::new(empty_body()))
+}
+
+/// Stops outstanding uploads before removing their durable checkpoint files.
+/// The slot stays claimed until writers finish, so a new session cannot race
+/// with checkpoint cleanup.
+pub(crate) async fn cancel_active_session(
+    v2: &Arc<V2State>,
+    session_id: &str,
+    client_info: Option<&RequestClientInfo>,
+) -> bool {
+    let (transfer_id, file_ids) = {
+        let mut slot = v2.session.lock().await;
+        let Some(SessionStateV2::Active(session)) = slot.as_mut() else {
+            return false;
+        };
+        if session.session_id != session_id
+            || session.cancel.is_cancelled()
+            || client_info.is_some_and(|client| {
+                client.ip != session.sender_ip
+                    || !client.matches_beam_certificate(session.beam_sender_cert.as_deref())
+            })
+        {
+            return false;
+        }
+        session.cancel.cancel();
+        (
+            session.beam_transfer_id,
+            session.files.keys().cloned().collect::<Vec<_>>(),
+        )
+    };
+    let v2 = v2.clone();
+    let session_id = session_id.to_owned();
+    // This task must finish even if the cancelling HTTP connection closes.
+    let cleanup_task = tokio::spawn(async move {
+        loop {
+            let still_uploading = {
+                let slot = v2.session.lock().await;
+                matches!(slot.as_ref(), Some(SessionStateV2::Active(session)) if session.session_id == session_id && session.files.values().any(|file| file.status == FileStatusV2::InProgress))
+            };
+            if !still_uploading {
+                break;
+            }
+            v2.session_changed.notified().await;
+        }
+        if let (Some(transfer_id), Some(root)) =
+            (transfer_id, v2.beam_checkpoint_root.get().cloned())
+        {
+            let cleanup = tokio::task::spawn_blocking(move || {
+                for file_id in file_ids {
+                    Checkpoint::clear(&root, transfer_id, &file_id)?;
+                }
+                anyhow::Ok(())
+            })
+            .await;
+            if let Err(error) = cleanup.unwrap_or_else(|error| Err(error.into())) {
+                tracing::warn!("Could not clear cancelled Beam checkpoints: {error:#}");
+            }
+        }
+        let mut slot = v2.session.lock().await;
+        if matches!(slot.as_ref(), Some(SessionStateV2::Active(session)) if session.session_id == session_id)
+        {
+            *slot = None;
+        }
+    });
+    let _ = cleanup_task.await;
+    true
 }
 
 fn require_v2(state: &AppState) -> Result<Arc<V2State>, AppError> {
@@ -879,9 +962,7 @@ async fn finalize_file(v2: &V2State, session_id: &str, file_id: &str, result: Sa
                         FileStatusV2::Pending
                     }
                     // Beam senders can retry after a broken connection using
-                    // the same authenticated session. The staged destination
-                    // is discarded on failure, so this starts from byte zero
-                    // until range checkpoints are available.
+                    // the same authenticated session and verified checkpoint.
                     SaveResult::Failed if enhanced && file.attempts < MAX_UPLOAD_ATTEMPTS => {
                         FileStatusV2::Pending
                     }
@@ -889,7 +970,7 @@ async fn finalize_file(v2: &V2State, session_id: &str, file_id: &str, result: Sa
                 };
             }
         }
-        match session.is_complete() {
+        match !session.cancel.is_cancelled() && session.is_complete() {
             true => {
                 *slot = None;
                 true
@@ -897,6 +978,8 @@ async fn finalize_file(v2: &V2State, session_id: &str, file_id: &str, result: Sa
             false => false,
         }
     };
+
+    v2.session_changed.notify_one();
 
     if session_ended {
         tracing::info!("Upload session finished: {session_id}");

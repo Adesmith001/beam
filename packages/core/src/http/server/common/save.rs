@@ -7,6 +7,7 @@ use hyper::body::Incoming;
 use std::future::Future;
 use std::path::PathBuf;
 use tokio::sync::{mpsc, oneshot};
+use tokio_util::sync::CancellationToken;
 
 /// Channel capacity for file upload chunks (provides backpressure).
 const UPLOAD_CHANNEL_CAPACITY: usize = 16;
@@ -130,6 +131,7 @@ pub(crate) async fn save_req_to_target(
     expected_sha256: Option<&str>,
     timestamps: FileTimestamps,
     resume_offset: u64,
+    cancel: CancellationToken,
 ) -> SaveResult {
     use sha2::{Digest, Sha256};
 
@@ -239,6 +241,7 @@ pub(crate) async fn save_req_to_target(
                 progress_tx,
                 timestamps,
                 resume_offset,
+                cancel.clone(),
             );
             checkpoint_completion_tx = Some(completion_tx);
             (binary_tx, result_rx, Some(result_tx))
@@ -272,7 +275,16 @@ pub(crate) async fn save_req_to_target(
         .flatten();
     let mut body = req.into_body();
     let mut stream_error = false;
-    while let Some(frame) = body.frame().await {
+    loop {
+        let frame = tokio::select! {
+            biased;
+            _ = cancel.cancelled() => {
+                stream_error = true;
+                break;
+            }
+            frame = body.frame() => frame,
+        };
+        let Some(frame) = frame else { break };
         match frame {
             Ok(frame) => {
                 let Ok(data) = frame.into_data() else {
@@ -284,7 +296,15 @@ pub(crate) async fn save_req_to_target(
                 if let Some(hasher) = &mut hasher {
                     hasher.update(&data);
                 }
-                if binary_tx.send(data).await.is_err() {
+                let sent = tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => {
+                        stream_error = true;
+                        break;
+                    }
+                    sent = binary_tx.send(data) => sent,
+                };
+                if sent.is_err() {
                     // The receiver is gone (dropped by the application or
                     // closed by the file writer after an error).
                     stream_error = true;
@@ -304,7 +324,7 @@ pub(crate) async fn save_req_to_target(
     // A complete byte count does not prove the HTTP body ended cleanly. The
     // checkpoint writer may publish only after the request stream did so.
     if let Some(completion_tx) = checkpoint_completion_tx {
-        if !stream_error {
+        if !stream_error && !cancel.is_cancelled() {
             let _ = completion_tx.send(());
         }
     }
@@ -386,6 +406,7 @@ fn spawn_checkpoint_writer(
     progress_tx: Option<mpsc::Sender<u64>>,
     timestamps: FileTimestamps,
     resume_offset: u64,
+    cancel: CancellationToken,
 ) -> (
     mpsc::Sender<Bytes>,
     oneshot::Receiver<Result<(), String>>,
@@ -407,6 +428,7 @@ fn spawn_checkpoint_writer(
             progress_tx,
             timestamps,
             resume_offset,
+            cancel,
         )
         .map_err(|error| format!("{error:#}"));
         binary_rx.close();
@@ -430,6 +452,7 @@ fn write_checkpoint_from_receiver(
     progress_tx: Option<mpsc::Sender<u64>>,
     timestamps: FileTimestamps,
     resume_offset: u64,
+    cancel: CancellationToken,
 ) -> anyhow::Result<()> {
     use anyhow::{Context, bail};
 
@@ -468,7 +491,13 @@ fn write_checkpoint_from_receiver(
     completion_rx
         .recv()
         .context("Beam upload request was aborted")?;
+    if cancel.is_cancelled() {
+        bail!("Beam upload cancelled");
+    }
     checkpoint.verify_complete().context("Verify Beam upload")?;
+    if cancel.is_cancelled() {
+        bail!("Beam upload cancelled");
+    }
     checkpoint.publish_new(destination)?;
 
     if !timestamps.is_empty() {
@@ -627,6 +656,7 @@ mod tests {
             None,
             FileTimestamps::default(),
             0,
+            CancellationToken::new(),
         );
         tx.send(Bytes::copy_from_slice(&data[..CHUNK_SIZE + 3]))
             .await
@@ -656,6 +686,7 @@ mod tests {
             None,
             FileTimestamps::default(),
             0,
+            CancellationToken::new(),
         );
         for frame in data.chunks(37_000) {
             tx.send(Bytes::copy_from_slice(frame)).await.unwrap();
@@ -675,6 +706,7 @@ mod tests {
             None,
             FileTimestamps::default(),
             data.len() as u64,
+            CancellationToken::new(),
         );
         drop(tx);
         completion.send(()).unwrap();

@@ -11,7 +11,7 @@ use localsend::http::server::common::save::FileUploadTarget;
 use localsend::http::server::internal::InternalConfig;
 use localsend::http::server::v2::{PrepareUploadDecisionV2, ServerEventV2};
 use localsend::http::server::web::{WebConfig, WebMode};
-use localsend::http::server::{ServerConfigV2, TlsConfig, start_with_port};
+use localsend::http::server::{ServerConfigV2, ServerHandle, TlsConfig, start_with_port};
 use localsend::http::state::ClientInfo;
 use localsend::model::discovery::ProtocolType;
 use localsend::model::transfer::FileDto;
@@ -105,6 +105,7 @@ async fn wrong_certificate_does_not_consume_the_single_use_invitation() {
 
 struct TestServer {
     port: u16,
+    handle: ServerHandle,
     checkpoint_root: tempfile::TempDir,
     /// Requests that reached the application layer.
     prepare_uploads: Arc<Mutex<Vec<String>>>,
@@ -271,6 +272,7 @@ async fn start_tls_server_with_capabilities(
 
     TestServer {
         port: handle.port(),
+        handle,
         checkpoint_root,
         prepare_uploads,
         prepared_paths,
@@ -651,6 +653,182 @@ async fn beam_upload_resumes_from_verified_offset_and_publishes_once() {
         std::fs::read(server.checkpoint_root.path().join("received.bin")).unwrap(),
         data
     );
+}
+
+#[tokio::test]
+async fn beam_cancel_stops_an_active_writer_and_removes_its_checkpoint() {
+    let receiver = generate_identity();
+    let sender = generate_identity();
+    let server =
+        start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
+    let uploader = client(&sender, Some(&receiver.fingerprint));
+    let transfer_id = uuid::Uuid::new_v4();
+    uploader.set_beam_transfer_id(transfer_id);
+    let data = vec![61; localsend::http::beam::checkpoint::CHUNK_SIZE + 17];
+    let mut file = file_dto("checkpoint-resume", data.len() as u64);
+    file.sha256 = Some(localsend::crypto::hash::sha256_hex(&data));
+    let response = uploader
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &[file.clone()]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+    let token = response.files["checkpoint-resume"].clone();
+    let session_id = response.session_id;
+    let (body_tx, body_rx) = mpsc::channel::<Bytes>(2);
+    let upload_session = session_id.clone();
+    let port = server.port;
+    let upload = tokio::spawn(async move {
+        let body = localsend::reqwest::Body::wrap_stream(
+            ReceiverStream::new(body_rx).map(|chunk| Ok::<Bytes, std::io::Error>(chunk)),
+        );
+        uploader
+            .upload(
+                ProtocolType::Https,
+                "127.0.0.1",
+                port,
+                None,
+                &upload_session,
+                "checkpoint-resume",
+                &token,
+                body,
+                0,
+                CancellationToken::new(),
+            )
+            .await
+    });
+    body_tx
+        .send(Bytes::copy_from_slice(
+            &data[..localsend::http::beam::checkpoint::CHUNK_SIZE],
+        ))
+        .await
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            if std::fs::read_dir(server.checkpoint_root.path())
+                .unwrap()
+                .count()
+                >= 2
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let other_sender = generate_identity();
+    let other = client(&other_sender, Some(&receiver.fingerprint));
+    other
+        .cancel(ProtocolType::Https, "127.0.0.1", server.port, &session_id)
+        .await
+        .unwrap();
+    assert!(
+        std::fs::read_dir(server.checkpoint_root.path())
+            .unwrap()
+            .count()
+            >= 2
+    );
+    let canceller = client(&sender, Some(&receiver.fingerprint));
+    canceller.set_beam_transfer_id(transfer_id);
+    tokio::time::timeout(
+        std::time::Duration::from_secs(5),
+        canceller.cancel(ProtocolType::Https, "127.0.0.1", server.port, &session_id),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    drop(body_tx);
+    assert!(upload.await.unwrap().is_err());
+    assert_eq!(
+        std::fs::read_dir(server.checkpoint_root.path())
+            .unwrap()
+            .count(),
+        0
+    );
+    assert!(!server.checkpoint_root.path().join("received.bin").exists());
+    let retry = canceller
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+    let status = canceller
+        .upload_status(
+            "127.0.0.1",
+            server.port,
+            &retry.session_id,
+            "checkpoint-resume",
+            &retry.files["checkpoint-resume"],
+        )
+        .await
+        .unwrap();
+    assert_eq!(status.offset, 0);
+}
+
+#[tokio::test]
+async fn beam_receiver_cancel_clears_a_saved_checkpoint_idempotently() {
+    let receiver = generate_identity();
+    let sender = generate_identity();
+    let server =
+        start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
+    let client = client(&sender, Some(&receiver.fingerprint));
+    let transfer_id = uuid::Uuid::new_v4();
+    client.set_beam_transfer_id(transfer_id);
+    let data = vec![31; localsend::http::beam::checkpoint::CHUNK_SIZE + 9];
+    let digest = localsend::crypto::hash::sha256_hex(&data);
+    let mut file = file_dto("saved", data.len() as u64);
+    file.sha256 = Some(digest.clone());
+    let response = client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+    let mut checkpoint = localsend::http::beam::checkpoint::Checkpoint::open(
+        server.checkpoint_root.path(),
+        transfer_id,
+        "saved",
+        data.len() as u64,
+        &digest,
+    )
+    .unwrap();
+    checkpoint
+        .accept_replayed_chunk(0, &data[..localsend::http::beam::checkpoint::CHUNK_SIZE])
+        .unwrap();
+    drop(checkpoint);
+    assert!(server.handle.cancel_v2_session(&response.session_id).await);
+    assert_eq!(
+        std::fs::read_dir(server.checkpoint_root.path())
+            .unwrap()
+            .count(),
+        0
+    );
+    assert!(!server.handle.cancel_v2_session(&response.session_id).await);
 }
 
 #[tokio::test]

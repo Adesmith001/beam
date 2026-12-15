@@ -759,8 +759,7 @@ impl RsHttpServer {
     /// Cancels the active upload session, e.g. because the user aborted the
     /// transfer on the receiving side.
     ///
-    /// Uploads that are already in progress still run to completion, but new
-    /// upload requests fail and a new session can be created.
+    /// Active uploads are stopped before the session slot is released.
     /// No [RsServerEvent::SessionEnd] is emitted: the application initiated
     /// the cancellation itself.
     pub async fn cancel_session(&self, session_id: String) {
