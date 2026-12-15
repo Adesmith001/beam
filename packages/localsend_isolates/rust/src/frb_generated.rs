@@ -1788,6 +1788,7 @@ fn wire__crate__api__server__RsHttpServer_respond_file_upload_impl(
             let api_file_id = <String>::sse_decode(&mut deserializer);
             let api_path = <Option<String>>::sse_decode(&mut deserializer);
             let api_file_descriptor = <Option<i32>>::sse_decode(&mut deserializer);
+            let api_checkpoint_root = <Option<String>>::sse_decode(&mut deserializer);
             let api_file_size = <u64>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -1818,6 +1819,7 @@ fn wire__crate__api__server__RsHttpServer_respond_file_upload_impl(
                                 api_file_id,
                                 api_path,
                                 api_file_descriptor,
+                                api_checkpoint_root,
                                 api_file_size,
                             )
                             .await;

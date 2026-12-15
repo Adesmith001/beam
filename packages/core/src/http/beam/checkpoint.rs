@@ -145,6 +145,26 @@ impl Checkpoint {
         Ok(self.verified_offset())
     }
 
+    /// Accepts an in-order chunk from an upload that starts at byte zero.
+    /// Already committed chunks are checked against the journal, so retrying
+    /// a broken request does not rewrite them or accept changed source bytes.
+    pub fn accept_replayed_chunk(&mut self, offset: u64, bytes: &[u8]) -> Result<u64> {
+        let expected_len =
+            (self.journal.total_size.saturating_sub(offset)).min(CHUNK_SIZE as u64) as usize;
+        if offset % CHUNK_SIZE as u64 != 0 || expected_len == 0 || bytes.len() != expected_len {
+            bail!("Invalid Beam chunk offset or length");
+        }
+        let digest = sha256_hex(bytes);
+        if offset < self.verified_offset() {
+            let index = (offset / CHUNK_SIZE as u64) as usize;
+            if !self.journal.chunks[index].eq_ignore_ascii_case(&digest) {
+                bail!("Beam source changed after checkpoint");
+            }
+            return Ok(self.verified_offset());
+        }
+        self.append_chunk(offset, bytes, &digest)
+    }
+
     pub fn verify_complete(&mut self) -> Result<()> {
         if self.verified_offset() != self.journal.total_size {
             bail!("Beam upload is incomplete");
@@ -319,6 +339,36 @@ mod tests {
         let key = Checkpoint::key(id, "file");
         assert!(!root.path().join(format!("{key}.part")).exists());
         assert!(!root.path().join(format!("{key}.json")).exists());
+    }
+
+    #[test]
+    fn replay_rejects_changed_source_and_preserves_verified_bytes() {
+        let root = tempfile::tempdir().unwrap();
+        let id = Uuid::new_v4();
+        let data = vec![17; CHUNK_SIZE + 1];
+        let digest = sha256_hex(&data);
+        let mut checkpoint =
+            Checkpoint::open(root.path(), id, "file", data.len() as u64, &digest).unwrap();
+        checkpoint
+            .accept_replayed_chunk(0, &data[..CHUNK_SIZE])
+            .unwrap();
+        drop(checkpoint);
+
+        let mut checkpoint =
+            Checkpoint::open(root.path(), id, "file", data.len() as u64, &digest).unwrap();
+        assert!(
+            checkpoint
+                .accept_replayed_chunk(0, &vec![18; CHUNK_SIZE])
+                .is_err()
+        );
+        assert_eq!(checkpoint.verified_offset(), CHUNK_SIZE as u64);
+        checkpoint
+            .accept_replayed_chunk(0, &data[..CHUNK_SIZE])
+            .unwrap();
+        checkpoint
+            .accept_replayed_chunk(CHUNK_SIZE as u64, &data[CHUNK_SIZE..])
+            .unwrap();
+        checkpoint.verify_complete().unwrap();
     }
 
     #[test]

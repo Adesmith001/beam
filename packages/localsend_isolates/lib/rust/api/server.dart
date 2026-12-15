@@ -125,7 +125,14 @@ abstract class RsHttpServer implements RustOpaqueInterface {
   ///
   /// Timestamps provided in the sender's file metadata are applied to the
   /// written file by the server.
-  Stream<double> respondFileUpload({required String sessionId, required String fileId, String? path, int? fileDescriptor, required BigInt fileSize});
+  Stream<double> respondFileUpload({
+    required String sessionId,
+    required String fileId,
+    String? path,
+    int? fileDescriptor,
+    String? checkpointRoot,
+    required BigInt fileSize,
+  });
 
   /// Answers the pending [RsServerEvent::WebPrepareDownload] event.
   ///

@@ -71,6 +71,9 @@ class HttpServerReceiveConfig {
   /// Used as intermediate storage when [saveToGallery] is enabled.
   final String cacheDirectory;
 
+  /// Stable app-private storage for verified Beam chunks across restarts.
+  final String? checkpointDirectory;
+
   /// Save received images/videos to the OS gallery instead of
   /// [destinationDirectory].
   final bool saveToGallery;
@@ -84,6 +87,7 @@ class HttpServerReceiveConfig {
     required this.fileNameMap,
     required this.destinationDirectory,
     required this.cacheDirectory,
+    required this.checkpointDirectory,
     required this.saveToGallery,
     required this.androidSdkInt,
   });
@@ -517,6 +521,7 @@ Future<void> setupHttpServerIsolate(
                       ref: ref,
                       session: session,
                       sessionId: sessionId,
+                      beamTransferId: beamTransferId,
                       fileId: fileId,
                       file: file,
                       emit: emit,
@@ -641,6 +646,7 @@ Future<void> _handleFileUpload({
   required Ref ref,
   required _ReceiveSession session,
   required String sessionId,
+  required String? beamTransferId,
   required String fileId,
   required FileDto file,
   required void Function(HttpServerEvent event) emit,
@@ -705,6 +711,7 @@ Future<void> _handleFileUpload({
           fileId: fileId,
           path: target.path,
           fileDescriptor: target.fileDescriptor,
+          checkpointRoot: beamTransferId != null && target.path != null ? config.checkpointDirectory : null,
           fileSize: dartFile.size,
         );
     await for (final progress in progressStream) {

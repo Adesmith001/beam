@@ -8,7 +8,7 @@ use localsend::http::server::internal::{InternalConfig, InternalEvent};
 pub use localsend::http::server::v2::SessionEndReasonV2;
 use localsend::http::server::v2::{PrepareUploadDecisionV2, ServerEventV2};
 use localsend::http::server::web::{
-    WebConfig, WebMode as CoreWebMode, WebDownloadConfig, WebDownloadEvent,
+    WebConfig, WebDownloadConfig, WebDownloadEvent, WebMode as CoreWebMode,
 };
 pub use localsend::http::server::web::{WebI18n, WebPages};
 use localsend::http::state::ClientInfo;
@@ -118,7 +118,8 @@ pub struct RsHttpServer {
     instance: Arc<ServerInstance>,
     event_rx: Mutex<Option<mpsc::Receiver<ServerEventV2>>>,
     pending_decision: Mutex<Option<(String, oneshot::Sender<PrepareUploadDecisionV2>)>>,
-    pending_uploads: Mutex<HashMap<(String, String), oneshot::Sender<FileUploadTarget>>>,
+    pending_uploads:
+        Mutex<HashMap<(String, String), (Option<uuid::Uuid>, oneshot::Sender<FileUploadTarget>)>>,
     web_event_rx: Mutex<Option<mpsc::Receiver<WebDownloadEvent>>>,
     pending_download_decisions: Mutex<HashMap<String, oneshot::Sender<bool>>>,
     pending_downloads: Mutex<HashMap<(String, String), oneshot::Sender<FileContent>>>,
@@ -473,10 +474,10 @@ impl RsHttpServer {
                 file,
                 target_tx,
             } => {
-                self.pending_uploads
-                    .lock()
-                    .await
-                    .insert((session_id.clone(), file_id.clone()), target_tx);
+                self.pending_uploads.lock().await.insert(
+                    (session_id.clone(), file_id.clone()),
+                    (beam_transfer_id, target_tx),
+                );
                 sink.add(RsServerEvent::FileUpload {
                     session_id,
                     beam_transfer_id: beam_transfer_id.map(|id| id.to_string()),
@@ -606,14 +607,15 @@ impl RsHttpServer {
         file_id: String,
         path: Option<String>,
         file_descriptor: Option<i32>,
+        checkpoint_root: Option<String>,
         file_size: u64,
     ) {
         let result = async {
-            let Some(target_tx) = self
+            let Some((beam_transfer_id, target_tx)) = self
                 .pending_uploads
                 .lock()
                 .await
-                .remove(&(session_id, file_id))
+                .remove(&(session_id, file_id.clone()))
             else {
                 return Err(anyhow::anyhow!("No pending file upload for this file"));
             };
@@ -643,7 +645,15 @@ impl RsHttpServer {
             });
 
             let (result_tx, result_rx) = oneshot::channel::<Result<(), String>>();
-            let target = resolve_upload_target(path, file_descriptor, result_tx, progress_tx)?;
+            let target = resolve_upload_target(
+                path,
+                file_descriptor,
+                checkpoint_root,
+                beam_transfer_id,
+                file_id,
+                result_tx,
+                progress_tx,
+            )?;
 
             target_tx
                 .send(target)
@@ -786,16 +796,29 @@ async fn recv_opt<T>(rx: &mut Option<mpsc::Receiver<T>>) -> Option<T> {
 fn resolve_upload_target(
     path: Option<String>,
     file_descriptor: Option<i32>,
+    checkpoint_root: Option<String>,
+    beam_transfer_id: Option<uuid::Uuid>,
+    file_id: String,
     result_tx: oneshot::Sender<Result<(), String>>,
     progress_tx: mpsc::Sender<u64>,
 ) -> anyhow::Result<FileUploadTarget> {
-    match (path, file_descriptor) {
-        (Some(path), None) => Ok(FileUploadTarget::NewPath {
+    match (path, file_descriptor, checkpoint_root, beam_transfer_id) {
+        (Some(path), None, Some(root), Some(transfer_id)) => {
+            Ok(FileUploadTarget::CheckpointNewPath {
+                root: root.into(),
+                destination: path.into(),
+                transfer_id,
+                file_id,
+                result_tx,
+                progress_tx: Some(progress_tx),
+            })
+        }
+        (Some(path), None, _, _) => Ok(FileUploadTarget::NewPath {
             path: path.into(),
             result_tx,
             progress_tx: Some(progress_tx),
         }),
-        (None, Some(file_descriptor)) => {
+        (None, Some(file_descriptor), _, _) => {
             #[cfg(target_os = "android")]
             {
                 Ok(FileUploadTarget::Fd {

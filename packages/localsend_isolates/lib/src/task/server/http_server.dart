@@ -67,6 +67,7 @@ class HttpServerService {
     required String fileId,
     required String? path,
     required int? fileDescriptor,
+    String? checkpointRoot,
     required int fileSize,
   }) {
     return _requireServer().respondFileUpload(
@@ -74,6 +75,7 @@ class HttpServerService {
       fileId: fileId,
       path: path,
       fileDescriptor: fileDescriptor,
+      checkpointRoot: checkpointRoot,
       fileSize: BigInt.from(fileSize),
     );
   }
