@@ -15,6 +15,7 @@ import 'package:localsend_app/provider/animation_provider.dart';
 import 'package:localsend_app/provider/app_arguments_provider.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
+import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/network/webrtc/signaling_provider.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
@@ -156,14 +157,17 @@ Future<RefenaContainer> preInit(List<String> args) async {
 
   setDefaultRouteTransition();
 
+  final sendRecoveryPreferences = await SharedPreferences.getInstance();
+
   final container = RefenaContainer(
     observers: [
       if (kDebugMode) CustomRefenaObserver(),
-      if (checkPlatformCanReceiveShareIntent()) SelectionPersistenceObserver(),
+      SelectionPersistenceObserver(),
     ],
     overrides: [
       persistenceProvider.overrideWithValue(persistenceService),
-      if (checkPlatformCanReceiveShareIntent()) selectionPreferencesProvider.overrideWithValue(await SharedPreferences.getInstance()),
+      sendRecoveryPreferencesProvider.overrideWithValue(sendRecoveryPreferences),
+      if (checkPlatformCanReceiveShareIntent()) selectionPreferencesProvider.overrideWithValue(sendRecoveryPreferences),
       deviceRawInfoProvider.overrideWithValue(await getDeviceInfo()),
       appArgumentsProvider.overrideWithValue(args),
       tvProvider.overrideWithValue(await checkIfTv()),

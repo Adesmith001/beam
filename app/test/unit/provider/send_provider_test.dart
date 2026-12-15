@@ -1,23 +1,33 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:crypto/crypto.dart';
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/model/send_mode.dart';
+import 'package:localsend_app/model/state/send/send_session_state.dart';
+import 'package:localsend_app/model/state/send/sending_file.dart';
 import 'package:localsend_app/model/state/settings_state.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
+import 'package:localsend_isolates/model/dto/file_dto.dart';
 import 'package:localsend_isolates/model/file_type.dart';
+import 'package:localsend_isolates/model/session_status.dart';
 import 'package:localsend_isolates/rust/api/cancel.dart';
+import 'package:localsend_isolates/rust/api/crypto.dart' show RsHashFileEvent;
 import 'package:localsend_isolates/rust/api/http.dart';
 import 'package:localsend_isolates/rust/api/model.dart' show PrepareUploadRequestDto, PrepareUploadResponseDto, ProtocolType;
 import 'package:localsend_isolates/rust/frb_generated.dart';
 import 'package:mockito/mockito.dart';
 import 'package:refena_flutter/refena_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:test/test.dart';
 
 import '../../mocks.mocks.dart';
@@ -27,6 +37,9 @@ class _SyncState extends Fake implements SyncState {}
 class _Settings extends Fake implements SettingsState {
   @override
   bool get createChecksums => false;
+
+  @override
+  SendMode get sendMode => SendMode.multiple;
 }
 
 class _TestSettingsService extends SettingsService {
@@ -44,15 +57,26 @@ class _CancellationToken extends Fake implements RsCancellationToken {
 class _RustLibApi extends Fake implements RustLibApi {
   @override
   RsCancellationToken crateApiCancelCreateCancellationToken() => _CancellationToken();
+
+  @override
+  Stream<RsHashFileEvent> crateApiCryptoHashFile({String? path, int? fileDescriptor, Uint8List? bytes, required RsCancellationToken cancelToken}) =>
+      Stream.value(RsHashFileEvent.done(hash: sha256.convert(bytes!).toString()));
 }
 
 /// A client whose prepare-upload request is answered by the test.
 class _HttpClient extends Fake implements RsHttpClient {
+  final bool beamSupported;
+
+  _HttpClient({this.beamSupported = false});
+
   final prepareUploadResponse = Completer<PrepareUploadResult>();
   final prepareUploadCalled = Completer<void>();
   final canceledSessions = <String>[];
   PrepareUploadRequestDto? payload;
   String? beamTransferId;
+
+  @override
+  Future<bool> supportsBeamManifest({required String ip, required int port}) async => beamSupported;
 
   @override
   void setBeamTransferId({required String transferId}) {
@@ -202,6 +226,112 @@ void main() {
       await session;
     });
   }
+
+  test('recovered send retains its Beam and file IDs but discards remote tokens', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final store = SendRecoveryStore(preferences);
+    final session = SendSessionState(
+      sessionId: '74146a61-6d07-4381-ab53-bd5465b1d803',
+      remoteSessionId: 'remote-old',
+      background: true,
+      status: SessionStatus.sending,
+      target: _createDevice(fingerprint: 'target'),
+      files: {
+        'stable-file': SendingFile(
+          file: const FileDto(
+            id: 'stable-file',
+            fileName: 'folder/report.txt',
+            size: 7,
+            fileType: FileType.text,
+            hash: 'original-sha256',
+            preview: null,
+            metadata: null,
+          ),
+          token: 'remote-old-token',
+          thumbnail: null,
+          asset: null,
+          path: 'content://example/document/1',
+          bytes: null,
+          errorMessage: null,
+        ),
+      },
+      hashedFileCount: 1,
+      startTime: null,
+      endTime: null,
+      sendingTasks: [],
+      errorMessage: null,
+    );
+    await store.save({session.sessionId: session});
+    expect(preferences.getStringList(SendRecoveryStore.key), isNotEmpty);
+    final restored = store.restore().values.single;
+    expect(restored.sessionId, session.sessionId);
+    expect(restored.remoteSessionId, isNull);
+    expect(restored.status, SessionStatus.finishedWithErrors);
+    expect(restored.target.fingerprint, 'target');
+    expect(restored.files.keys.single, 'stable-file');
+    expect(restored.files.values.single.file.hash, 'original-sha256');
+    expect(restored.files.values.single.token, isNull);
+  });
+
+  test('retry after relaunch reprepares with the saved manifest identity', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final digest = sha256.convert([97]).toString();
+    const sessionId = '74146a61-6d07-4381-ab53-bd5465b1d803';
+    await SendRecoveryStore(preferences).save({
+      sessionId: SendSessionState(
+        sessionId: sessionId,
+        remoteSessionId: 'old-remote-session',
+        background: true,
+        status: SessionStatus.sending,
+        target: _createDevice(fingerprint: 'target'),
+        files: {
+          'stable-file': SendingFile(
+            file: FileDto(id: 'stable-file', fileName: 'message.txt', size: 1, fileType: FileType.text, hash: digest, preview: 'a', metadata: null),
+            token: 'old-token',
+            thumbnail: null,
+            asset: null,
+            path: null,
+            bytes: const [97],
+            errorMessage: null,
+          ),
+        },
+        hashedFileCount: 1,
+        startTime: null,
+        endTime: null,
+        sendingTasks: [],
+        errorMessage: null,
+      ),
+    });
+    final client = _HttpClient(beamSupported: true);
+    final ref = RefenaContainer(
+      overrides: [
+        sendRecoveryPreferencesProvider.overrideWithValue(preferences),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {IsolateDiscoveryReportOutboundAction: null},
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    expect(ref.read(sendProvider)[sessionId]?.status, SessionStatus.finishedWithErrors);
+    final retry = ref.notifier(sendProvider).resumeSession(sessionId);
+    await client.prepareUploadCalled.future;
+    expect(client.beamTransferId, sessionId);
+    expect(client.payload!.files.keys.single, 'stable-file');
+    expect(client.payload!.files.values.single.sha256, digest);
+    client.prepareUploadResponse.complete(
+      const PrepareUploadResult(
+        statusCode: 200,
+        response: PrepareUploadResponseDto(sessionId: 'new-remote', files: {}),
+      ),
+    );
+    await retry;
+  });
 }
 
 Device _createDevice({required String fingerprint}) {
