@@ -225,11 +225,13 @@ class HttpServerPrepareUploadEvent extends HttpServerEvent {
 /// isolate only needs to update its view of the session.
 class HttpServerFileUploadEvent extends HttpServerEvent {
   final String sessionId;
+  final String? beamTransferId;
   final String fileId;
   final FileDto file;
 
   HttpServerFileUploadEvent({
     required this.sessionId,
+    required this.beamTransferId,
     required this.fileId,
     required this.file,
   });
@@ -485,7 +487,7 @@ Future<void> setupHttpServerIsolate(
                       files: files,
                     ),
                   );
-                case RsServerEvent_FileUpload(:final sessionId, :final fileId, :final file):
+                case RsServerEvent_FileUpload(:final sessionId, :final beamTransferId, :final fileId, :final file):
                   final session = holder.session;
                   if (session == null || session.config.sessionId != sessionId || !session.config.fileNameMap.containsKey(fileId)) {
                     _logger.warning('Rejecting upload of file $fileId: no matching active session');
@@ -505,6 +507,7 @@ Future<void> setupHttpServerIsolate(
                     emit(
                       HttpServerFileUploadEvent(
                         sessionId: sessionId,
+                        beamTransferId: beamTransferId,
                         fileId: fileId,
                         file: file,
                       ),

@@ -251,7 +251,10 @@ class ReceiveController {
   void onFileUpload(HttpServerFileUploadEvent event) {
     final receiveState = server.getStateOrNull()?.session;
     const allowedStates = {SessionStatus.sending, SessionStatus.finishedWithErrors};
-    if (receiveState == null || receiveState.sessionId != event.sessionId || !allowedStates.contains(receiveState.status)) {
+    if (receiveState == null ||
+        receiveState.sessionId != event.sessionId ||
+        receiveState.beamTransferId != event.beamTransferId ||
+        !allowedStates.contains(receiveState.status)) {
       _logger.warning('Failing upload of file ${event.fileId}: no matching active session');
       // Fail the upload (and any further ones) by cancelling the session on the Rust side.
       server.ref.redux(parentIsolateProvider).dispatch(IsolateHttpServerCancelSessionAction(sessionId: event.sessionId));

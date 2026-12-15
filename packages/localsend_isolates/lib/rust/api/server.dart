@@ -284,6 +284,7 @@ sealed class RsServerEvent with _$RsServerEvent {
   /// An accepted file is being uploaded via `POST /api/localsend/v2/upload`.
   const factory RsServerEvent.fileUpload({
     required String sessionId,
+    String? beamTransferId,
     required String fileId,
     required FileDto file,
   }) = RsServerEvent_FileUpload;

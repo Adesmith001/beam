@@ -104,6 +104,7 @@ struct TestServer {
     prepare_uploads: Arc<Mutex<Vec<String>>>,
     prepared_paths: Arc<Mutex<Vec<String>>>,
     beam_transfer_ids: Arc<Mutex<Vec<Option<uuid::Uuid>>>>,
+    upload_transfer_ids: Arc<Mutex<Vec<Option<uuid::Uuid>>>>,
     /// The `sender_fingerprint` of every `PrepareUpload` event.
     sender_fingerprints: Arc<Mutex<Vec<Option<String>>>>,
     /// The claimed fingerprint of every `Register` event.
@@ -134,6 +135,7 @@ async fn start_tls_server_with_capabilities(
     let prepare_uploads: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let prepared_paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let beam_transfer_ids: Arc<Mutex<Vec<Option<uuid::Uuid>>>> = Arc::new(Mutex::new(Vec::new()));
+    let upload_transfer_ids: Arc<Mutex<Vec<Option<uuid::Uuid>>>> = Arc::new(Mutex::new(Vec::new()));
     let sender_fingerprints: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
     let registers: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let received: Arc<Mutex<Vec<(String, Vec<u8>)>>> = Arc::new(Mutex::new(Vec::new()));
@@ -145,6 +147,7 @@ async fn start_tls_server_with_capabilities(
         let prepare_uploads = prepare_uploads.clone();
         let prepared_paths = prepared_paths.clone();
         let beam_transfer_ids = beam_transfer_ids.clone();
+        let upload_transfer_ids = upload_transfer_ids.clone();
         let sender_fingerprints = sender_fingerprints.clone();
         let registers = registers.clone();
         let received = received.clone();
@@ -176,8 +179,9 @@ async fn start_tls_server_with_capabilities(
                         ));
                     }
                     ServerEventV2::FileUpload {
-                        file_id, file, target_tx, ..
+                        beam_transfer_id, file_id, file, target_tx, ..
                     } => {
+                        upload_transfer_ids.lock().await.push(beam_transfer_id);
                         let received = received.clone();
                         let (binary_tx, mut binary_rx) = mpsc::channel(16);
                         let (result_tx, result_rx) = oneshot::channel();
@@ -241,6 +245,7 @@ async fn start_tls_server_with_capabilities(
         prepare_uploads,
         prepared_paths,
         beam_transfer_ids,
+        upload_transfer_ids,
         sender_fingerprints,
         registers,
         received,
@@ -335,6 +340,9 @@ async fn beam_negotiation_requires_integrity_and_falls_back_for_stock_peers() {
         } else {
             result.unwrap();
         }
+        let expected = beam.then_some(app_session_id);
+        let attempts = if beam { 2 } else { 1 };
+        assert_eq!(server.upload_transfer_ids.lock().await.as_slice(), vec![expected; attempts].as_slice());
     }
 }
 

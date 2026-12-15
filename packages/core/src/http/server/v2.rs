@@ -93,6 +93,9 @@ pub enum ServerEventV2 {
         /// The session ID of the upload session.
         session_id: String,
 
+        /// Stable Beam transfer ID, absent for standard LocalSend uploads.
+        beam_transfer_id: Option<uuid::Uuid>,
+
         /// The ID of the file being uploaded.
         file_id: String,
 
@@ -443,7 +446,7 @@ pub(crate) async fn upload(
     };
 
     // Validate the request and mark the file as in progress.
-    let (file_dto, verify_checksums) = {
+    let (file_dto, verify_checksums, beam_transfer_id) = {
         let mut slot = v2.session.lock().await;
         let Some(SessionStateV2::Active(session)) = slot.as_mut() else {
             return Err(invalid_token_error());
@@ -466,6 +469,7 @@ pub(crate) async fn upload(
         (
             file.dto.clone(),
             v2.verify_checksums || session.beam_sender_cert.is_some(),
+            session.beam_transfer_id,
         )
     };
 
@@ -488,6 +492,7 @@ pub(crate) async fn upload(
 
     let event = ServerEventV2::FileUpload {
         session_id: session_id.clone(),
+        beam_transfer_id,
         file_id: file_id.clone(),
         file: file_dto,
         target_tx,

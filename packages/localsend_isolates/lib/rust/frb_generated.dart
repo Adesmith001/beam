@@ -3541,8 +3541,9 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 2:
         return RsServerEvent_FileUpload(
           sessionId: dco_decode_String(raw[1]),
-          fileId: dco_decode_String(raw[2]),
-          file: dco_decode_box_autoadd_file_dto(raw[3]),
+          beamTransferId: dco_decode_opt_String(raw[2]),
+          fileId: dco_decode_String(raw[3]),
+          file: dco_decode_box_autoadd_file_dto(raw[4]),
         );
       case 3:
         return RsServerEvent_SessionEnd(
@@ -5054,9 +5055,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         );
       case 2:
         var var_sessionId = sse_decode_String(deserializer);
+        var var_beamTransferId = sse_decode_opt_String(deserializer);
         var var_fileId = sse_decode_String(deserializer);
         var var_file = sse_decode_box_autoadd_file_dto(deserializer);
-        return RsServerEvent_FileUpload(sessionId: var_sessionId, fileId: var_fileId, file: var_file);
+        return RsServerEvent_FileUpload(sessionId: var_sessionId, beamTransferId: var_beamTransferId, fileId: var_fileId, file: var_file);
       case 3:
         var var_sessionId = sse_decode_String(deserializer);
         var var_reason = sse_decode_session_end_reason_v_2(deserializer);
@@ -6547,9 +6549,10 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_box_autoadd_register_dto_v_2(info, serializer);
         sse_encode_opt_String(senderFingerprint, serializer);
         sse_encode_Map_String_file_dto_None(files, serializer);
-      case RsServerEvent_FileUpload(sessionId: final sessionId, fileId: final fileId, file: final file):
+      case RsServerEvent_FileUpload(sessionId: final sessionId, beamTransferId: final beamTransferId, fileId: final fileId, file: final file):
         sse_encode_i_32(2, serializer);
         sse_encode_String(sessionId, serializer);
+        sse_encode_opt_String(beamTransferId, serializer);
         sse_encode_String(fileId, serializer);
         sse_encode_box_autoadd_file_dto(file, serializer);
       case RsServerEvent_SessionEnd(sessionId: final sessionId, reason: final reason):

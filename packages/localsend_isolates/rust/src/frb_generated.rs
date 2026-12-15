@@ -5161,10 +5161,12 @@ impl SseDecode for crate::api::server::RsServerEvent {
             }
             2 => {
                 let mut var_sessionId = <String>::sse_decode(deserializer);
+                let mut var_beamTransferId = <Option<String>>::sse_decode(deserializer);
                 let mut var_fileId = <String>::sse_decode(deserializer);
                 let mut var_file = <crate::api::model::FileDto>::sse_decode(deserializer);
                 return crate::api::server::RsServerEvent::FileUpload {
                     session_id: var_sessionId,
+                    beam_transfer_id: var_beamTransferId,
                     file_id: var_fileId,
                     file: var_file,
                 };
@@ -6771,11 +6773,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::server::RsServerEvent {
             .into_dart(),
             crate::api::server::RsServerEvent::FileUpload {
                 session_id,
+                beam_transfer_id,
                 file_id,
                 file,
             } => [
                 2.into_dart(),
                 session_id.into_into_dart().into_dart(),
+                beam_transfer_id.into_into_dart().into_dart(),
                 file_id.into_into_dart().into_dart(),
                 file.into_into_dart().into_dart(),
             ]
@@ -8277,11 +8281,13 @@ impl SseEncode for crate::api::server::RsServerEvent {
             }
             crate::api::server::RsServerEvent::FileUpload {
                 session_id,
+                beam_transfer_id,
                 file_id,
                 file,
             } => {
                 <i32>::sse_encode(2, serializer);
                 <String>::sse_encode(session_id, serializer);
+                <Option<String>>::sse_encode(beam_transfer_id, serializer);
                 <String>::sse_encode(file_id, serializer);
                 <crate::api::model::FileDto>::sse_encode(file, serializer);
             }

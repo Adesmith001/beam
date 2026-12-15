@@ -56,6 +56,7 @@ pub enum RsServerEvent {
     /// An accepted file is being uploaded via `POST /api/localsend/v2/upload`.
     FileUpload {
         session_id: String,
+        beam_transfer_id: Option<String>,
         file_id: String,
         file: FileDto,
     },
@@ -467,6 +468,7 @@ impl RsHttpServer {
             }
             ServerEventV2::FileUpload {
                 session_id,
+                beam_transfer_id,
                 file_id,
                 file,
                 target_tx,
@@ -477,6 +479,7 @@ impl RsHttpServer {
                     .insert((session_id.clone(), file_id.clone()), target_tx);
                 sink.add(RsServerEvent::FileUpload {
                     session_id,
+                    beam_transfer_id: beam_transfer_id.map(|id| id.to_string()),
                     file_id,
                     file,
                 })
