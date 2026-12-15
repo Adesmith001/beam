@@ -15,6 +15,7 @@ use localsend::http::server::{ServerConfigV2, ServerHandle, TlsConfig, start_wit
 use localsend::http::state::ClientInfo;
 use localsend::model::discovery::ProtocolType;
 use localsend::model::transfer::FileDto;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::{Mutex, mpsc, oneshot};
@@ -138,6 +139,16 @@ async fn start_tls_server_with_capabilities(
     beam: bool,
     verify_checksums: bool,
 ) -> TestServer {
+    start_tls_server_with_checkpoint_root(identity, web, beam, verify_checksums, None).await
+}
+
+async fn start_tls_server_with_checkpoint_root(
+    identity: &Identity,
+    web: WebConfig,
+    beam: bool,
+    verify_checksums: bool,
+    checkpoint_override: Option<PathBuf>,
+) -> TestServer {
     let _ = tracing_subscriber::fmt().with_test_writer().try_init();
     let prepare_uploads: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let prepared_paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
@@ -147,7 +158,8 @@ async fn start_tls_server_with_capabilities(
     let registers: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let received: Arc<Mutex<Vec<(String, Vec<u8>)>>> = Arc::new(Mutex::new(Vec::new()));
     let checkpoint_root = tempfile::tempdir().unwrap();
-    let checkpoint_path = checkpoint_root.path().to_path_buf();
+    let checkpoint_path =
+        checkpoint_override.unwrap_or_else(|| checkpoint_root.path().to_path_buf());
 
     let (event_tx, mut event_rx) = mpsc::channel::<ServerEventV2>(16);
     let (internal_tx, _internal_rx) = mpsc::channel(1);
@@ -267,7 +279,7 @@ async fn start_tls_server_with_capabilities(
     .expect("Failed to start server");
 
     if beam {
-        assert!(handle.set_beam_checkpoint_root(checkpoint_root.path().to_path_buf()));
+        assert!(handle.set_beam_checkpoint_root(checkpoint_path));
     }
 
     TestServer {
@@ -653,6 +665,116 @@ async fn beam_upload_resumes_from_verified_offset_and_publishes_once() {
         std::fs::read(server.checkpoint_root.path().join("received.bin")).unwrap(),
         data
     );
+}
+
+#[tokio::test]
+async fn beam_upload_resumes_after_receiver_and_sender_restart() {
+    let receiver = generate_identity();
+    let sender = generate_identity();
+    let durable_root = tempfile::tempdir().unwrap();
+    let server = start_tls_server_with_checkpoint_root(
+        &receiver,
+        WebConfig::default(),
+        true,
+        false,
+        Some(durable_root.path().to_path_buf()),
+    )
+    .await;
+    let initial_client = client(&sender, Some(&receiver.fingerprint));
+    let transfer_id = uuid::Uuid::new_v4();
+    initial_client.set_beam_transfer_id(transfer_id);
+    let data = vec![71; localsend::http::beam::checkpoint::CHUNK_SIZE + 23];
+    let mut file = file_dto("checkpoint-resume", data.len() as u64);
+    file.sha256 = Some(localsend::crypto::hash::sha256_hex(&data));
+    let first = initial_client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &[file.clone()]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+    let (partial, _) = upload_bytes(
+        &initial_client,
+        server.port,
+        &first.session_id,
+        "checkpoint-resume",
+        &first.files["checkpoint-resume"],
+        &data[..localsend::http::beam::checkpoint::CHUNK_SIZE + 3],
+    )
+    .await;
+    assert!(partial.is_err());
+    assert!(!durable_root.path().join("received.bin").exists());
+    drop(server);
+    drop(initial_client);
+
+    let restarted = start_tls_server_with_checkpoint_root(
+        &receiver,
+        WebConfig::default(),
+        true,
+        false,
+        Some(durable_root.path().to_path_buf()),
+    )
+    .await;
+    let restarted_client = client(&sender, Some(&receiver.fingerprint));
+    restarted_client.set_beam_transfer_id(transfer_id);
+    let prepared = restarted_client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            restarted.port,
+            None,
+            prepare_upload_request(&sender, &[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+    let status = restarted_client
+        .upload_status(
+            "127.0.0.1",
+            restarted.port,
+            &prepared.session_id,
+            "checkpoint-resume",
+            &prepared.files["checkpoint-resume"],
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        status.offset,
+        localsend::http::beam::checkpoint::CHUNK_SIZE as u64
+    );
+    let source = durable_root.path().join("source.bin");
+    std::fs::write(&source, &data).unwrap();
+    localsend::http::client::LsHttpClient::V2(restarted_client)
+        .upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            restarted.port,
+            None,
+            &prepared.session_id,
+            "checkpoint-resume",
+            &prepared.files["checkpoint-resume"],
+            localsend::model::transfer::FileContent::Path(source),
+            |_| {},
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        std::fs::read(durable_root.path().join("received.bin")).unwrap(),
+        data
+    );
+    assert_eq!(std::fs::read_dir(durable_root.path()).unwrap().count(), 2);
+    assert_eq!(restarted.prepare_uploads.lock().await.len(), 1);
 }
 
 #[tokio::test]
