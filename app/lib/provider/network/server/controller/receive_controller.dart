@@ -100,6 +100,7 @@ class ReceiveController {
       (oldState) => oldState?.copyWith(
         session: ReceiveSessionState(
           sessionId: sessionId,
+          beamTransferId: event.beamTransferId,
           status: SessionStatus.waiting,
           sender: event.info.toDevice(event.ip, withChannel: false).copyWith(fingerprint: senderFingerprint ?? ''),
           senderAlias: senderFavorite?.alias ?? event.info.alias,

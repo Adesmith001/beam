@@ -52,6 +52,8 @@ pub enum ServerEventV2 {
         /// accepted. Pre-generated so the application can track the session
         /// consistently from the start.
         session_id: String,
+        /// Stable Beam send-session ID, absent for stock LocalSend requests.
+        beam_transfer_id: Option<uuid::Uuid>,
 
         /// The IP address of the sender.
         ip: PeerIp,
@@ -332,6 +334,7 @@ pub(crate) async fn prepare_upload(
     let (decision_tx, decision_rx) = oneshot::channel();
     let event = ServerEventV2::PrepareUpload {
         session_id: session_id.clone(),
+        beam_transfer_id,
         ip: client_info.ip,
         info: payload.info,
         sender_fingerprint,

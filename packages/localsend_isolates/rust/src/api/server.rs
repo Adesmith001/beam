@@ -39,6 +39,8 @@ pub enum RsServerEvent {
     PrepareUpload {
         /// The session ID the upload session will have when the request is accepted.
         session_id: String,
+        /// Stable Beam transfer ID; absent for standard LocalSend requests.
+        beam_transfer_id: Option<String>,
         ip: String,
         info: RegisterDtoV2,
         /// The fingerprint identifying the sender. Use this instead of
@@ -445,6 +447,7 @@ impl RsHttpServer {
                 .is_ok(),
             ServerEventV2::PrepareUpload {
                 session_id,
+                beam_transfer_id,
                 ip,
                 info,
                 sender_fingerprint,
@@ -454,6 +457,7 @@ impl RsHttpServer {
                 *self.pending_decision.lock().await = Some((session_id.clone(), decision_tx));
                 sink.add(RsServerEvent::PrepareUpload {
                     session_id,
+                    beam_transfer_id: beam_transfer_id.map(|id| id.to_string()),
                     ip: ip.to_string(),
                     info,
                     sender_fingerprint,

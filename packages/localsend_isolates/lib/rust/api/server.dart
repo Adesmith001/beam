@@ -265,6 +265,9 @@ sealed class RsServerEvent with _$RsServerEvent {
   const factory RsServerEvent.prepareUpload({
     /// The session ID the upload session will have when the request is accepted.
     required String sessionId,
+
+    /// Stable Beam transfer ID; absent for standard LocalSend requests.
+    String? beamTransferId,
     required String ip,
     required RegisterDtoV2 info,
 

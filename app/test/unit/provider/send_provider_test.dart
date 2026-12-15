@@ -52,6 +52,12 @@ class _HttpClient extends Fake implements RsHttpClient {
   final prepareUploadCalled = Completer<void>();
   final canceledSessions = <String>[];
   PrepareUploadRequestDto? payload;
+  String? beamTransferId;
+
+  @override
+  void setBeamTransferId({required String transferId}) {
+    beamTransferId = transferId;
+  }
 
   @override
   Future<PrepareUploadResult> prepareUpload({
@@ -127,6 +133,7 @@ void main() {
 
     await client.prepareUploadCalled.future;
     final sessionId = ref.read(sendProvider).keys.single;
+    expect(client.beamTransferId, sessionId);
 
     ref.notifier(sendProvider).cancelSession(sessionId);
     // The receiver had already answered.

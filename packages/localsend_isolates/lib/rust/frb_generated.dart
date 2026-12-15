@@ -3532,10 +3532,11 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       case 1:
         return RsServerEvent_PrepareUpload(
           sessionId: dco_decode_String(raw[1]),
-          ip: dco_decode_String(raw[2]),
-          info: dco_decode_box_autoadd_register_dto_v_2(raw[3]),
-          senderFingerprint: dco_decode_opt_String(raw[4]),
-          files: dco_decode_Map_String_file_dto_None(raw[5]),
+          beamTransferId: dco_decode_opt_String(raw[2]),
+          ip: dco_decode_String(raw[3]),
+          info: dco_decode_box_autoadd_register_dto_v_2(raw[4]),
+          senderFingerprint: dco_decode_opt_String(raw[5]),
+          files: dco_decode_Map_String_file_dto_None(raw[6]),
         );
       case 2:
         return RsServerEvent_FileUpload(
@@ -5038,12 +5039,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         return RsServerEvent_Register(ip: var_ip, info: var_info);
       case 1:
         var var_sessionId = sse_decode_String(deserializer);
+        var var_beamTransferId = sse_decode_opt_String(deserializer);
         var var_ip = sse_decode_String(deserializer);
         var var_info = sse_decode_box_autoadd_register_dto_v_2(deserializer);
         var var_senderFingerprint = sse_decode_opt_String(deserializer);
         var var_files = sse_decode_Map_String_file_dto_None(deserializer);
         return RsServerEvent_PrepareUpload(
           sessionId: var_sessionId,
+          beamTransferId: var_beamTransferId,
           ip: var_ip,
           info: var_info,
           senderFingerprint: var_senderFingerprint,
@@ -6531,6 +6534,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_box_autoadd_register_dto_v_2(info, serializer);
       case RsServerEvent_PrepareUpload(
         sessionId: final sessionId,
+        beamTransferId: final beamTransferId,
         ip: final ip,
         info: final info,
         senderFingerprint: final senderFingerprint,
@@ -6538,6 +6542,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ):
         sse_encode_i_32(1, serializer);
         sse_encode_String(sessionId, serializer);
+        sse_encode_opt_String(beamTransferId, serializer);
         sse_encode_String(ip, serializer);
         sse_encode_box_autoadd_register_dto_v_2(info, serializer);
         sse_encode_opt_String(senderFingerprint, serializer);

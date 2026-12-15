@@ -103,6 +103,7 @@ struct TestServer {
     /// Requests that reached the application layer.
     prepare_uploads: Arc<Mutex<Vec<String>>>,
     prepared_paths: Arc<Mutex<Vec<String>>>,
+    beam_transfer_ids: Arc<Mutex<Vec<Option<uuid::Uuid>>>>,
     /// The `sender_fingerprint` of every `PrepareUpload` event.
     sender_fingerprints: Arc<Mutex<Vec<Option<String>>>>,
     /// The claimed fingerprint of every `Register` event.
@@ -132,6 +133,7 @@ async fn start_tls_server_with_capabilities(
     let _ = tracing_subscriber::fmt().with_test_writer().try_init();
     let prepare_uploads: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let prepared_paths: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let beam_transfer_ids: Arc<Mutex<Vec<Option<uuid::Uuid>>>> = Arc::new(Mutex::new(Vec::new()));
     let sender_fingerprints: Arc<Mutex<Vec<Option<String>>>> = Arc::new(Mutex::new(Vec::new()));
     let registers: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let received: Arc<Mutex<Vec<(String, Vec<u8>)>>> = Arc::new(Mutex::new(Vec::new()));
@@ -142,6 +144,7 @@ async fn start_tls_server_with_capabilities(
     tokio::spawn({
         let prepare_uploads = prepare_uploads.clone();
         let prepared_paths = prepared_paths.clone();
+        let beam_transfer_ids = beam_transfer_ids.clone();
         let sender_fingerprints = sender_fingerprints.clone();
         let registers = registers.clone();
         let received = received.clone();
@@ -152,12 +155,14 @@ async fn start_tls_server_with_capabilities(
                         registers.lock().await.push(info.fingerprint);
                     }
                     ServerEventV2::PrepareUpload {
+                        beam_transfer_id,
                         sender_fingerprint,
                         files,
                         decision_tx,
                         ..
                     } => {
                         sender_fingerprints.lock().await.push(sender_fingerprint);
+                        beam_transfer_ids.lock().await.push(beam_transfer_id);
                         prepare_uploads
                             .lock()
                             .await
@@ -235,6 +240,7 @@ async fn start_tls_server_with_capabilities(
         port: handle.port(),
         prepare_uploads,
         prepared_paths,
+        beam_transfer_ids,
         sender_fingerprints,
         registers,
         received,
@@ -295,6 +301,8 @@ async fn beam_negotiation_requires_integrity_and_falls_back_for_stock_peers() {
     for beam in [false, true] {
         let server = start_tls_server_with_capabilities(&identity, WebConfig::default(), beam, false).await;
         let pinned = client(&sender, Some(&identity.fingerprint));
+        let app_session_id = uuid::Uuid::new_v4();
+        pinned.set_beam_transfer_id(app_session_id);
         let mut file = file_dto("file-a", 5);
         file.file_name = "folder/file.bin".to_owned();
         file.sha256 = Some(localsend::crypto::hash::sha256_hex(b"hello"));
@@ -312,6 +320,7 @@ async fn beam_negotiation_requires_integrity_and_falls_back_for_stock_peers() {
             .unwrap()
             .response
             .unwrap();
+        assert_eq!(server.beam_transfer_ids.lock().await.as_slice(), &[beam.then_some(app_session_id)]);
         let token = &response.files["file-a"];
         if beam {
             let other = client(&other_sender, Some(&identity.fingerprint));

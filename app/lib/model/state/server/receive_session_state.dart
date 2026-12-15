@@ -16,6 +16,9 @@ abstract class SessionState {
 class ReceiveSessionState with ReceiveSessionStateMappable implements SessionState {
   final String sessionId;
 
+  /// Stable Beam transfer ID, absent for standard LocalSend sessions.
+  final String? beamTransferId;
+
   @override
   final SessionStatus status;
 
@@ -43,6 +46,7 @@ class ReceiveSessionState with ReceiveSessionStateMappable implements SessionSta
 
   const ReceiveSessionState({
     required this.sessionId,
+    this.beamTransferId,
     required this.status,
     required this.sender,
     required this.senderAlias,

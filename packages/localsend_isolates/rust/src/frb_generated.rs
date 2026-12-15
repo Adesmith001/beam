@@ -5142,6 +5142,7 @@ impl SseDecode for crate::api::server::RsServerEvent {
             }
             1 => {
                 let mut var_sessionId = <String>::sse_decode(deserializer);
+                let mut var_beamTransferId = <Option<String>>::sse_decode(deserializer);
                 let mut var_ip = <String>::sse_decode(deserializer);
                 let mut var_info = <crate::api::server::RegisterDtoV2>::sse_decode(deserializer);
                 let mut var_senderFingerprint = <Option<String>>::sse_decode(deserializer);
@@ -5151,6 +5152,7 @@ impl SseDecode for crate::api::server::RsServerEvent {
                     );
                 return crate::api::server::RsServerEvent::PrepareUpload {
                     session_id: var_sessionId,
+                    beam_transfer_id: var_beamTransferId,
                     ip: var_ip,
                     info: var_info,
                     sender_fingerprint: var_senderFingerprint,
@@ -6752,6 +6754,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::server::RsServerEvent {
             .into_dart(),
             crate::api::server::RsServerEvent::PrepareUpload {
                 session_id,
+                beam_transfer_id,
                 ip,
                 info,
                 sender_fingerprint,
@@ -6759,6 +6762,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::server::RsServerEvent {
             } => [
                 1.into_dart(),
                 session_id.into_into_dart().into_dart(),
+                beam_transfer_id.into_into_dart().into_dart(),
                 ip.into_into_dart().into_dart(),
                 info.into_into_dart().into_dart(),
                 sender_fingerprint.into_into_dart().into_dart(),
@@ -8255,6 +8259,7 @@ impl SseEncode for crate::api::server::RsServerEvent {
             }
             crate::api::server::RsServerEvent::PrepareUpload {
                 session_id,
+                beam_transfer_id,
                 ip,
                 info,
                 sender_fingerprint,
@@ -8262,6 +8267,7 @@ impl SseEncode for crate::api::server::RsServerEvent {
             } => {
                 <i32>::sse_encode(1, serializer);
                 <String>::sse_encode(session_id, serializer);
+                <Option<String>>::sse_encode(beam_transfer_id, serializer);
                 <String>::sse_encode(ip, serializer);
                 <crate::api::server::RegisterDtoV2>::sse_encode(info, serializer);
                 <Option<String>>::sse_encode(sender_fingerprint, serializer);
