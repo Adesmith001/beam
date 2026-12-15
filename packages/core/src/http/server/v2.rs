@@ -300,6 +300,15 @@ pub(crate) async fn prepare_upload(
     for file in payload.files.values_mut() {
         file.file_name = filename::normalize(&file.file_name);
     }
+    let beam_manifest_digest = if beam_transfer_id.is_some() {
+        let ordered: std::collections::BTreeMap<_, _> = payload.files.iter().collect();
+        Some(crate::crypto::hash::sha256_hex(
+            &serde_json::to_vec(&ordered)
+                .map_err(|_| AppError::Status(StatusCode::INTERNAL_SERVER_ERROR))?,
+        ))
+    } else {
+        None
+    };
 
     // Like `register`: a sender with a client certificate must claim the
     // fingerprint of that certificate, so that `info` cannot pass itself off
@@ -322,6 +331,32 @@ pub(crate) async fn prepare_upload(
     // Claim the single session slot.
     {
         let mut slot = v2.session.lock().await;
+        if let Some(SessionStateV2::Active(session)) = slot.as_mut() {
+            if beam_transfer_id.is_some()
+                && session.beam_transfer_id == beam_transfer_id
+                && session.beam_sender_cert == beam_sender_cert
+                && session.beam_manifest_digest == beam_manifest_digest
+                && session
+                    .files
+                    .values()
+                    .all(|file| file.status != FileStatusV2::InProgress)
+            {
+                session.sender_ip = client_info.ip;
+                return Ok(JsonResponse {
+                    status: StatusCode::OK,
+                    body: PrepareUploadResponseDtoV2 {
+                        session_id: session.session_id.clone(),
+                        files: session
+                            .files
+                            .iter()
+                            .filter(|(_, file)| file.status == FileStatusV2::Pending)
+                            .map(|(id, file)| (id.clone(), file.token.clone()))
+                            .collect(),
+                    },
+                }
+                .into_response());
+            }
+        }
         if slot.is_some() {
             return Err(AppError::Message(
                 StatusCode::CONFLICT,
@@ -412,6 +447,7 @@ pub(crate) async fn prepare_upload(
         *slot = Some(SessionStateV2::Active(UploadSessionV2 {
             session_id: session_id.clone(),
             beam_transfer_id,
+            beam_manifest_digest,
             sender_ip: client_info.ip,
             beam_sender_cert,
             files,

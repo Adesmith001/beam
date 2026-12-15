@@ -427,7 +427,7 @@ async fn beam_upload_status_reports_only_authenticated_verified_bytes() {
             "127.0.0.1",
             server.port,
             None,
-            prepare_upload_request(&sender, &[file]),
+            prepare_upload_request(&sender, &[file.clone()]),
             None,
             CancellationToken::new(),
         )
@@ -508,7 +508,8 @@ async fn beam_upload_resumes_from_verified_offset_and_publishes_once() {
     let server =
         start_tls_server_with_capabilities(&receiver, WebConfig::default(), true, false).await;
     let client = client(&sender, Some(&receiver.fingerprint));
-    client.set_beam_transfer_id(uuid::Uuid::new_v4());
+    let transfer_id = uuid::Uuid::new_v4();
+    client.set_beam_transfer_id(transfer_id);
     let data = vec![37; localsend::http::beam::checkpoint::CHUNK_SIZE + 17];
     let mut file = file_dto("checkpoint-resume", data.len() as u64);
     file.sha256 = Some(localsend::crypto::hash::sha256_hex(&data));
@@ -518,7 +519,7 @@ async fn beam_upload_resumes_from_verified_offset_and_publishes_once() {
             "127.0.0.1",
             server.port,
             None,
-            prepare_upload_request(&sender, &[file]),
+            prepare_upload_request(&sender, &[file.clone()]),
             None,
             CancellationToken::new(),
         )
@@ -538,6 +539,58 @@ async fn beam_upload_resumes_from_verified_offset_and_publishes_once() {
     )
     .await;
     assert!(first.is_err());
+    let mut changed_manifest = file.clone();
+    changed_manifest.sha256 = Some(localsend::crypto::hash::sha256_hex(b"different"));
+    let changed_prepare = client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &[changed_manifest]),
+            None,
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(matches!(changed_prepare, Err(ClientError::StatusCode(error)) if error.status == 409));
+    let other_sender = generate_identity();
+    let other_client = LsHttpClientV2::try_new(
+        &other_sender.private_key,
+        &other_sender.cert,
+        Some(receiver.fingerprint.clone()),
+        None,
+    )
+    .unwrap();
+    other_client.set_beam_transfer_id(transfer_id);
+    let other_prepare = other_client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&other_sender, &[file.clone()]),
+            None,
+            CancellationToken::new(),
+        )
+        .await;
+    assert!(matches!(other_prepare, Err(ClientError::StatusCode(error)) if error.status == 409));
+    let resumed = client
+        .prepare_upload(
+            ProtocolType::Https,
+            "127.0.0.1",
+            server.port,
+            None,
+            prepare_upload_request(&sender, &[file]),
+            None,
+            CancellationToken::new(),
+        )
+        .await
+        .unwrap()
+        .response
+        .unwrap();
+    assert_eq!(resumed.session_id, response.session_id);
+    assert_eq!(resumed.files["checkpoint-resume"], *token);
+    assert_eq!(server.prepare_uploads.lock().await.len(), 1);
     let status = client
         .upload_status(
             "127.0.0.1",
