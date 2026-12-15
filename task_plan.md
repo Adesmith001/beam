@@ -124,5 +124,5 @@ Develop on the stable 1.0 foundation. Each line is a separate chunk.
 
 - Chunks 01–10 have implementation commits merged into `main` in two five-chunk batches. Their physical-device acceptance checks remain open until an Android phone and iPhone are available.
 - Chunk 11 is on `development`: Beam capability negotiation, versioned manifests, path validation, TLS peer binding, checksum enforcement, and mixed-file streaming coverage. Android and iOS CI builds are pending. Physical large-file and stock-peer checks remain open.
-- Chunk 12 is in progress: authenticated byte-offset resume, a durable receiver journal, changed-source detection, sender session recovery, and checkpoint cleanup on cancellation are implemented. Non-path destinations and physical restart checks remain open.
+- Chunk 12 is in progress: authenticated byte-offset resume, a durable receiver journal for paths and Android SAF documents, changed-source detection, sender session recovery, and checkpoint cleanup on cancellation are implemented. Physical restart checks remain open.
 - Chunk 13 is in progress: the Transfers tab shows live sessions and receive history. Queue controls and persistent send history remain to be built.

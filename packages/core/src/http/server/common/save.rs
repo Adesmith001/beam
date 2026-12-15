@@ -75,6 +75,17 @@ pub enum FileUploadTarget {
         progress_tx: Option<mpsc::Sender<u64>>,
     },
 
+    /// Stages a Beam upload before copying verified bytes to an owned file
+    /// descriptor, such as an Android SAF document.
+    CheckpointFile {
+        root: PathBuf,
+        destination: std::fs::File,
+        transfer_id: uuid::Uuid,
+        file_id: String,
+        result_tx: oneshot::Sender<Result<(), String>>,
+        progress_tx: Option<mpsc::Sender<u64>>,
+    },
+
     /// The server writes the file to this raw file descriptor (Android only)
     /// and reports the result on `result_tx`.
     ///
@@ -135,7 +146,12 @@ pub(crate) async fn save_req_to_target(
 ) -> SaveResult {
     use sha2::{Digest, Sha256};
 
-    if resume_offset != 0 && !matches!(&target, FileUploadTarget::CheckpointNewPath { .. }) {
+    if resume_offset != 0
+        && !matches!(
+            &target,
+            FileUploadTarget::CheckpointNewPath { .. } | FileUploadTarget::CheckpointFile { .. }
+        )
+    {
         let error = "Beam resume requires a checkpoint target".to_owned();
         match target {
             FileUploadTarget::Path { result_tx, .. }
@@ -147,7 +163,10 @@ pub(crate) async fn save_req_to_target(
                 let _ = result_tx.send(Err(error));
             }
             FileUploadTarget::Stream { .. } => {}
-            FileUploadTarget::CheckpointNewPath { .. } => unreachable!(),
+            FileUploadTarget::CheckpointNewPath { .. }
+            | FileUploadTarget::CheckpointFile { .. } => {
+                unreachable!()
+            }
         }
         return SaveResult::Failed;
     }
@@ -233,7 +252,35 @@ pub(crate) async fn save_req_to_target(
             };
             let (binary_tx, result_rx, completion_tx) = spawn_checkpoint_writer(
                 root,
-                destination,
+                CheckpointDestination::NewPath(destination),
+                transfer_id,
+                file_id,
+                file_size,
+                expected_sha256.to_owned(),
+                progress_tx,
+                timestamps,
+                resume_offset,
+                cancel.clone(),
+            );
+            checkpoint_completion_tx = Some(completion_tx);
+            (binary_tx, result_rx, Some(result_tx))
+        }
+        FileUploadTarget::CheckpointFile {
+            root,
+            destination,
+            transfer_id,
+            file_id,
+            result_tx,
+            progress_tx,
+        } => {
+            verify_request_body = false;
+            let Some(expected_sha256) = expected_sha256 else {
+                let _ = result_tx.send(Err("Beam checkpoint requires a file digest".to_owned()));
+                return SaveResult::Failed;
+            };
+            let (binary_tx, result_rx, completion_tx) = spawn_checkpoint_writer(
+                root,
+                CheckpointDestination::File(destination),
                 transfer_id,
                 file_id,
                 file_size,
@@ -396,9 +443,14 @@ pub(crate) async fn save_req_to_target(
     result
 }
 
+enum CheckpointDestination {
+    NewPath(PathBuf),
+    File(std::fs::File),
+}
+
 fn spawn_checkpoint_writer(
     root: PathBuf,
-    destination: PathBuf,
+    destination: CheckpointDestination,
     transfer_id: uuid::Uuid,
     file_id: String,
     expected_size: u64,
@@ -420,7 +472,7 @@ fn spawn_checkpoint_writer(
             &mut binary_rx,
             completion_rx,
             &root,
-            &destination,
+            destination,
             transfer_id,
             &file_id,
             expected_size,
@@ -444,7 +496,7 @@ fn write_checkpoint_from_receiver(
     rx: &mut mpsc::Receiver<Bytes>,
     completion_rx: std::sync::mpsc::Receiver<()>,
     root: &std::path::Path,
-    destination: &std::path::Path,
+    destination: CheckpointDestination,
     transfer_id: uuid::Uuid,
     file_id: &str,
     expected_size: u64,
@@ -498,7 +550,16 @@ fn write_checkpoint_from_receiver(
     if cancel.is_cancelled() {
         bail!("Beam upload cancelled");
     }
-    checkpoint.publish_new(destination)?;
+    let file = match destination {
+        CheckpointDestination::NewPath(path) => {
+            checkpoint.publish_new(&path)?;
+            std::fs::OpenOptions::new().write(true).open(path)
+        }
+        CheckpointDestination::File(file) => {
+            checkpoint.publish_to_file(&file)?;
+            Ok(file)
+        }
+    };
 
     if !timestamps.is_empty() {
         let mut times = std::fs::FileTimes::new();
@@ -508,7 +569,7 @@ fn write_checkpoint_from_receiver(
         if let Some(accessed) = timestamps.accessed {
             times = times.set_accessed(accessed);
         }
-        match std::fs::OpenOptions::new().write(true).open(destination) {
+        match file {
             Ok(file) => {
                 if let Err(error) = file.set_times(times) {
                     tracing::warn!("Could not set Beam receive timestamps: {error}");
@@ -648,7 +709,7 @@ mod tests {
 
         let (tx, result, completion) = spawn_checkpoint_writer(
             checkpoint_root.clone(),
-            destination.clone(),
+            CheckpointDestination::NewPath(destination.clone()),
             transfer_id,
             "file".to_owned(),
             data.len() as u64,
@@ -678,7 +739,7 @@ mod tests {
 
         let (tx, result, completion) = spawn_checkpoint_writer(
             checkpoint_root.clone(),
-            destination.clone(),
+            CheckpointDestination::NewPath(destination.clone()),
             transfer_id,
             "file".to_owned(),
             data.len() as u64,
@@ -698,7 +759,7 @@ mod tests {
 
         let (tx, result, completion) = spawn_checkpoint_writer(
             checkpoint_root.clone(),
-            destination.clone(),
+            CheckpointDestination::NewPath(destination.clone()),
             transfer_id,
             "file".to_owned(),
             data.len() as u64,
@@ -708,6 +769,56 @@ mod tests {
             data.len() as u64,
             CancellationToken::new(),
         );
+        drop(tx);
+        completion.send(()).unwrap();
+        result.await.unwrap().unwrap();
+        assert_eq!(std::fs::read(destination).unwrap(), data);
+        assert_eq!(std::fs::read_dir(checkpoint_root).unwrap().count(), 0);
+    }
+
+    #[tokio::test]
+    async fn checkpoint_writer_publishes_verified_resume_to_open_file() {
+        let directory = tempfile::tempdir().unwrap();
+        let checkpoint_root = directory.path().join("checkpoints");
+        let destination = directory.path().join("saf-document.bin");
+        let transfer_id = uuid::Uuid::new_v4();
+        let data = vec![23; CHUNK_SIZE + 17];
+        let digest = crypto::hash::sha256_hex(&data);
+        let (tx, result, completion) = spawn_checkpoint_writer(
+            checkpoint_root.clone(),
+            CheckpointDestination::File(std::fs::File::create(&destination).unwrap()),
+            transfer_id,
+            "file".to_owned(),
+            data.len() as u64,
+            digest.clone(),
+            None,
+            FileTimestamps::default(),
+            0,
+            CancellationToken::new(),
+        );
+        tx.send(Bytes::copy_from_slice(&data[..CHUNK_SIZE + 3]))
+            .await
+            .unwrap();
+        drop(tx);
+        drop(completion);
+        assert!(result.await.unwrap().is_err());
+        assert_eq!(std::fs::metadata(&destination).unwrap().len(), 0);
+
+        let (tx, result, completion) = spawn_checkpoint_writer(
+            checkpoint_root.clone(),
+            CheckpointDestination::File(std::fs::File::create(&destination).unwrap()),
+            transfer_id,
+            "file".to_owned(),
+            data.len() as u64,
+            digest,
+            None,
+            FileTimestamps::default(),
+            CHUNK_SIZE as u64,
+            CancellationToken::new(),
+        );
+        tx.send(Bytes::copy_from_slice(&data[CHUNK_SIZE..]))
+            .await
+            .unwrap();
         drop(tx);
         completion.send(()).unwrap();
         result.await.unwrap().unwrap();

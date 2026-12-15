@@ -247,6 +247,28 @@ impl Checkpoint {
         Ok(())
     }
 
+    /// Copies a verified checkpoint to an already opened destination, such as
+    /// an Android SAF document. A failed copy keeps the journal for a retry.
+    pub fn publish_to_file(mut self, destination: &File) -> Result<()> {
+        self.verify_complete()?;
+        self.part.seek(SeekFrom::Start(0))?;
+        let mut writer = destination;
+        std::io::copy(&mut self.part, &mut writer).context("Copy verified Beam receive file")?;
+        writer.flush()?;
+        destination.sync_all()?;
+        let Self {
+            part,
+            root,
+            journal,
+            ..
+        } = self;
+        drop(part);
+        if let Err(error) = Self::clear(&root, journal.transfer_id, &journal.file_id) {
+            tracing::warn!("Could not clear published Beam checkpoint: {error:#}");
+        }
+        Ok(())
+    }
+
     pub fn cancel(self) -> Result<()> {
         let Self {
             part,

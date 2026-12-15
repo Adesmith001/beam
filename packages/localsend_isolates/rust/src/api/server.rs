@@ -822,6 +822,22 @@ fn resolve_upload_target(
             result_tx,
             progress_tx: Some(progress_tx),
         }),
+        #[cfg(target_os = "android")]
+        (None, Some(file_descriptor), Some(root), Some(transfer_id)) => {
+            use std::os::fd::FromRawFd;
+
+            // SAFETY: ownership of this descriptor is transferred by the Dart
+            // channel and the File closes it on every completion path.
+            let destination = unsafe { std::fs::File::from_raw_fd(file_descriptor) };
+            Ok(FileUploadTarget::CheckpointFile {
+                root: root.into(),
+                destination,
+                transfer_id,
+                file_id,
+                result_tx,
+                progress_tx: Some(progress_tx),
+            })
+        }
         (None, Some(file_descriptor), _, _) => {
             #[cfg(target_os = "android")]
             {
