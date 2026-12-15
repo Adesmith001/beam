@@ -44,6 +44,27 @@ final sendRecoveryPreferencesProvider = Provider<SharedPreferences?>((ref) => nu
 Future<void> _sendRecoverySaveQueue = Future.value();
 Future<void> _sendHistorySaveQueue = Future.value();
 
+class QueuedSend {
+  final String id;
+  final String peer;
+  final int fileCount;
+
+  const QueuedSend({required this.id, required this.peer, required this.fileCount});
+}
+
+final queuedSendProvider = NotifierProvider<QueuedSendNotifier, List<QueuedSend>>((ref) => QueuedSendNotifier());
+
+class QueuedSendNotifier extends Notifier<List<QueuedSend>> {
+  @override
+  List<QueuedSend> init() => const [];
+
+  void add(QueuedSend job) => state = [...state, job];
+
+  void remove(String id) => state = state.where((job) => job.id != id).toList();
+
+  void clear() => state = const [];
+}
+
 /// This provider manages sending files to other devices.
 ///
 /// In contrast to [serverProvider], this provider does not manage a server.
@@ -63,6 +84,9 @@ final sendProvider = NotifierProvider<SendNotifier, Map<String, SendSessionState
 
 class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   SendNotifier();
+
+  Future<void> _sendTurn = Future.value();
+  final _cancelledQueued = <String>{};
 
   /// Cancel tokens of the running checksum calculations.
   /// Session ID -> Cancel token
@@ -102,7 +126,12 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   /// The receiver authenticates that ID against the certificate and manifest.
   Future<void> resumeSession(String sessionId) async {
     final session = state[sessionId];
-    if (session == null || session.remoteSessionId != null || session.status != SessionStatus.finishedWithErrors) return;
+    if (session == null ||
+        session.remoteSessionId != null ||
+        session.status != SessionStatus.finishedWithErrors ||
+        ref.read(queuedSendProvider).any((job) => job.id == sessionId)) {
+      return;
+    }
     await startSession(
       target: session.target,
       files: const [],
@@ -122,10 +151,45 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     String? resumedSessionId,
     Map<String, SendingFile>? resumedFiles,
   }) async {
+    final sessionId = resumedSessionId ?? _uuid.v4();
+    final previousTurn = _sendTurn;
+    final turnFinished = Completer<void>();
+    _sendTurn = turnFinished.future;
+    ref.notifier(queuedSendProvider).add(QueuedSend(id: sessionId, peer: target.alias, fileCount: resumedFiles?.length ?? files.length));
+    try {
+      await previousTurn;
+      if (_cancelledQueued.remove(sessionId)) return;
+      ref.notifier(queuedSendProvider).remove(sessionId);
+      await _runSession(
+        target: target,
+        files: files,
+        background: background,
+        sessionId: sessionId,
+        resumedFiles: resumedFiles,
+      );
+    } finally {
+      ref.notifier(queuedSendProvider).remove(sessionId);
+      turnFinished.complete();
+    }
+  }
+
+  /// Removes a job that has not yet started contacting its receiver.
+  void cancelQueuedSession(String sessionId) {
+    if (!ref.read(queuedSendProvider).any((job) => job.id == sessionId)) return;
+    _cancelledQueued.add(sessionId);
+    ref.notifier(queuedSendProvider).remove(sessionId);
+  }
+
+  Future<void> _runSession({
+    required Device target,
+    required List<CrossFile> files,
+    required bool background,
+    required String sessionId,
+    Map<String, SendingFile>? resumedFiles,
+  }) async {
     // Pinned to the device the user picked, so the request is not sent at all
     // if someone else answers on that address.
     final client = ref.read(httpProvider).pinnedTo(target.fingerprint);
-    final sessionId = resumedSessionId ?? _uuid.v4();
     client.setBeamTransferId(transferId: sessionId);
     final createChecksums = ref.read(settingsProvider).createChecksums;
     final resumeHasHashes = resumedFiles?.values.any((file) => file.file.hash != null) ?? false;
@@ -963,6 +1027,8 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   }
 
   void clearAllSessions() {
+    _cancelledQueued.addAll(ref.read(queuedSendProvider).map((job) => job.id));
+    ref.notifier(queuedSendProvider).clear();
     for (final sessionId in state.keys) {
       TransferNotification.stop(sessionId);
     }

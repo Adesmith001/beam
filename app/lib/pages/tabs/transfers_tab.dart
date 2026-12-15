@@ -16,7 +16,8 @@ class TransfersTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sends = context.watch(sendProvider).values.toList();
+    final queued = context.watch(queuedSendProvider);
+    final sends = context.watch(sendProvider).values.where((session) => !queued.any((job) => job.id == session.sessionId)).toList();
     final receive = context.watch(serverProvider)?.session;
     final progress = context.watch(fileTransferProvider);
     final preferences = context.ref.read(sendRecoveryPreferencesProvider);
@@ -26,12 +27,23 @@ class TransfersTab extends StatelessWidget {
 
     return Column(
       children: [
-        if (sends.isNotEmpty || receive != null)
+        if (queued.isNotEmpty || sends.isNotEmpty || receive != null)
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 280),
             child: ListView(
               shrinkWrap: true,
               children: [
+                for (final job in queued)
+                  ListTile(
+                    leading: const Icon(Icons.hourglass_bottom),
+                    title: Text(job.peer),
+                    subtitle: Text('${t.general.queue} · ${t.general.files}: ${job.fileCount}'),
+                    trailing: IconButton(
+                      tooltip: t.general.cancel,
+                      icon: const Icon(Icons.close),
+                      onPressed: () => context.ref.notifier(sendProvider).cancelQueuedSession(job.id),
+                    ),
+                  ),
                 for (final session in sends)
                   _TransferTile(
                     sessionId: session.sessionId,

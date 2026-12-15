@@ -73,6 +73,7 @@ class _HttpClient extends Fake implements RsHttpClient {
   final prepareUploadResponse = Completer<PrepareUploadResult>();
   final prepareUploadCalled = Completer<void>();
   final canceledSessions = <String>[];
+  int prepareCalls = 0;
   PrepareUploadRequestDto? payload;
   String? beamTransferId;
 
@@ -95,7 +96,8 @@ class _HttpClient extends Fake implements RsHttpClient {
     required RsCancellationToken cancelToken,
   }) {
     this.payload = payload;
-    prepareUploadCalled.complete();
+    prepareCalls++;
+    if (!prepareUploadCalled.isCompleted) prepareUploadCalled.complete();
     return prepareUploadResponse.future;
   }
 
@@ -312,6 +314,117 @@ void main() {
     final saved = preferences.getStringList(SendHistoryStore.key)!.single;
     expect(saved, isNot(contains('/private/report.txt')));
     expect(saved, isNot(contains('secret-token')));
+  });
+
+  test('queued send can be removed before it contacts a receiver', () async {
+    final client = _HttpClient();
+    final ref = RefenaContainer(
+      overrides: [
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {IsolateDiscoveryReportOutboundAction: null},
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    const file = CrossFile(
+      name: 'message.txt',
+      fileType: FileType.text,
+      size: 1,
+      thumbnail: null,
+      asset: null,
+      path: null,
+      bytes: [97],
+      lastModified: null,
+      lastAccessed: null,
+    );
+    final first = ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: [file],
+          background: true,
+        );
+    await client.prepareUploadCalled.future;
+    final second = ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: [file],
+          background: true,
+        );
+    final queued = ref.read(queuedSendProvider);
+    expect(queued, hasLength(1));
+    expect(client.prepareCalls, 1);
+    ref.notifier(sendProvider).cancelQueuedSession(queued.single.id);
+    expect(ref.read(queuedSendProvider), isEmpty);
+    client.prepareUploadResponse.complete(
+      const PrepareUploadResult(
+        statusCode: 200,
+        response: PrepareUploadResponseDto(sessionId: 'remote', files: {}),
+      ),
+    );
+    await first;
+    await second;
+    expect(client.prepareCalls, 1);
+    expect(ref.read(sendProvider), isEmpty);
+  });
+
+  test('queued send starts after the first send finishes', () async {
+    final client = _HttpClient();
+    final ref = RefenaContainer(
+      overrides: [
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {IsolateDiscoveryReportOutboundAction: null},
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    const file = CrossFile(
+      name: 'message.txt',
+      fileType: FileType.text,
+      size: 1,
+      thumbnail: null,
+      asset: null,
+      path: null,
+      bytes: [97],
+      lastModified: null,
+      lastAccessed: null,
+    );
+    final first = ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: [file],
+          background: true,
+        );
+    await client.prepareUploadCalled.future;
+    final second = ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: [file],
+          background: true,
+        );
+    expect(ref.read(queuedSendProvider), hasLength(1));
+    expect(client.prepareCalls, 1);
+    client.prepareUploadResponse.complete(
+      const PrepareUploadResult(
+        statusCode: 200,
+        response: PrepareUploadResponseDto(sessionId: 'remote', files: {}),
+      ),
+    );
+    await first;
+    await second;
+    expect(client.prepareCalls, 2);
+    expect(ref.read(queuedSendProvider), isEmpty);
   });
 
   test('retry after relaunch reprepares with the saved manifest identity', () async {
