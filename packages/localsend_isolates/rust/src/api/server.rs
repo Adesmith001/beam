@@ -759,8 +759,7 @@ impl RsHttpServer {
     /// Cancels the active upload session, e.g. because the user aborted the
     /// transfer on the receiving side.
     ///
-    /// Uploads that are already in progress still run to completion, but new
-    /// upload requests fail and a new session can be created.
+    /// Active uploads are stopped before the session slot is released.
     /// No [RsServerEvent::SessionEnd] is emitted: the application initiated
     /// the cancellation itself.
     pub async fn cancel_session(&self, session_id: String) {
@@ -823,6 +822,22 @@ fn resolve_upload_target(
             result_tx,
             progress_tx: Some(progress_tx),
         }),
+        #[cfg(target_os = "android")]
+        (None, Some(file_descriptor), Some(root), Some(transfer_id)) => {
+            use std::os::fd::FromRawFd;
+
+            // SAFETY: ownership of this descriptor is transferred by the Dart
+            // channel and the File closes it on every completion path.
+            let destination = unsafe { std::fs::File::from_raw_fd(file_descriptor) };
+            Ok(FileUploadTarget::CheckpointFile {
+                root: root.into(),
+                destination,
+                transfer_id,
+                file_id,
+                result_tx,
+                progress_tx: Some(progress_tx),
+            })
+        }
         (None, Some(file_descriptor), _, _) => {
             #[cfg(target_os = "android")]
             {

@@ -716,7 +716,7 @@ Future<void> _handleFileUpload({
           fileId: fileId,
           path: target.path,
           fileDescriptor: target.fileDescriptor,
-          checkpointRoot: beamTransferId != null && target.path != null ? config.checkpointDirectory : null,
+          checkpointRoot: beamTransferId != null ? config.checkpointDirectory : null,
           fileSize: dartFile.size,
         );
     await for (final progress in progressStream) {

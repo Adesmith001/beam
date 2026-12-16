@@ -90,9 +90,8 @@ class HttpServerService {
     await _requireServer().failFileUpload(sessionId: sessionId, fileId: fileId);
   }
 
-  /// Cancels the active upload session. Uploads that are already in progress
-  /// still run to completion, but new upload requests fail and a new
-  /// session can be created. No session-end event is emitted.
+  /// Cancels active uploads and clears their checkpoints before the session
+  /// slot is released. No session-end event is emitted.
   Future<void> cancelSession({required String sessionId}) async {
     await _requireServer().cancelSession(sessionId: sessionId);
   }

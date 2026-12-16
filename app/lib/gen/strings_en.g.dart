@@ -163,6 +163,15 @@ class Translations$beam$en {
   /// en: 'Try again'
   String get retry => 'Try again';
 
+  /// en: 'Pause'
+  String get pause => 'Pause';
+
+  /// en: 'Paused'
+  String get paused => 'Paused';
+
+  /// en: 'Resume'
+  String get resume => 'Resume';
+
   /// en: 'Connected folders'
   String get connectedFolders => 'Connected folders';
 

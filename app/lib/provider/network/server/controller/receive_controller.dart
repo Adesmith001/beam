@@ -86,12 +86,14 @@ class ReceiveController {
 
     // Never use the self-reported fingerprint in the JSON payload: the server provides
     // the one proven by the sender's mTLS certificate (or, with encryption disabled, the
-    // self-reported one). It is null for an anonymous sender (e.g. a browser on the
-    // receive-via-link page), which must never be treated as a favorite.
+    // self-reported one). Favorite privileges require HTTPS below. It is null
+    // for an anonymous sender (e.g. a browser on the receive-via-link page).
     final senderFingerprint = event.senderFingerprint;
-    final senderFavorite = senderFingerprint == null
-        ? null
-        : server.ref.read(favoritesProvider).firstWhereOrNull((e) => e.fingerprint == senderFingerprint);
+    final senderFavorite = findVerifiedFavorite(
+      server.ref.read(favoritesProvider),
+      serverHttps: server.getState().https,
+      senderFingerprint: senderFingerprint,
+    );
 
     _logger.info('Session Id: $sessionId');
     _logger.info('Destination Directory: $destinationDir');
@@ -428,9 +430,13 @@ class ReceiveController {
       // the session to stay open.
       bool quickSave = settings.quickSave && !hasError && server.getState().session?.isMessageRequest != true;
       final quickSaveFromFavorites = settings.quickSaveFromFavorites && !hasError && server.getState().session?.isMessageRequest != true;
-      if (quickSaveFromFavorites && session.sender.fingerprint.isNotEmpty) {
-        final bool isFavorite = server.ref.read(favoritesProvider).any((e) => e.fingerprint == session.sender.fingerprint);
-        if (isFavorite) {
+      if (quickSaveFromFavorites) {
+        final favorite = findVerifiedFavorite(
+          server.ref.read(favoritesProvider),
+          serverHttps: server.getState().https,
+          senderFingerprint: session.sender.fingerprint.isEmpty ? null : session.sender.fingerprint,
+        );
+        if (favorite != null) {
           quickSave = true;
         }
       }

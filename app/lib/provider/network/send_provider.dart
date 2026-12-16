@@ -11,6 +11,7 @@ import 'package:localsend_app/pages/send_page.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
 import 'package:localsend_app/provider/http_provider.dart';
+import 'package:localsend_app/provider/network/send_history_store.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
@@ -41,6 +42,34 @@ const _uuid = Uuid();
 final _logger = Logger('Send');
 final sendRecoveryPreferencesProvider = Provider<SharedPreferences?>((ref) => null);
 Future<void> _sendRecoverySaveQueue = Future.value();
+Future<void> _sendHistorySaveQueue = Future.value();
+
+class QueuedSend {
+  final String id;
+  final String peer;
+  final int fileCount;
+
+  const QueuedSend({required this.id, required this.peer, required this.fileCount});
+}
+
+final queuedSendProvider = NotifierProvider<QueuedSendNotifier, List<QueuedSend>>((ref) => QueuedSendNotifier());
+
+class QueuedSendNotifier extends Notifier<List<QueuedSend>> {
+  @override
+  List<QueuedSend> init() => const [];
+
+  void add(QueuedSend job) => state = [...state, job];
+
+  void remove(String id) => state = state.where((job) => job.id != id).toList();
+
+  void clear() => state = const [];
+}
+
+bool canResumeSend(SendSessionState session) =>
+    (session.status == SessionStatus.paused || (session.status == SessionStatus.finishedWithErrors && session.remoteSessionId == null)) &&
+    session.target.ip != null &&
+    session.files.isNotEmpty &&
+    session.files.values.every((file) => file.path != null || file.bytes != null);
 
 /// This provider manages sending files to other devices.
 ///
@@ -61,6 +90,11 @@ final sendProvider = NotifierProvider<SendNotifier, Map<String, SendSessionState
 
 class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   SendNotifier();
+
+  Future<void> _sendTurn = Future.value();
+  final _cancelledQueued = <String>{};
+  final _beamSessionIds = <String>{};
+  final _pausedSessionIds = <String>{};
 
   /// Cancel tokens of the running checksum calculations.
   /// Session ID -> Cancel token
@@ -100,7 +134,9 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   /// The receiver authenticates that ID against the certificate and manifest.
   Future<void> resumeSession(String sessionId) async {
     final session = state[sessionId];
-    if (session == null || session.remoteSessionId != null || session.status != SessionStatus.finishedWithErrors) return;
+    if (session == null || !canResumeSend(session) || ref.read(queuedSendProvider).any((job) => job.id == sessionId)) {
+      return;
+    }
     await startSession(
       target: session.target,
       files: const [],
@@ -108,6 +144,20 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       resumedSessionId: sessionId,
       resumedFiles: session.files,
     );
+  }
+
+  bool canPauseSession(String sessionId) => _beamSessionIds.contains(sessionId) && state[sessionId]?.status == SessionStatus.sending;
+
+  void pauseSession(String sessionId) {
+    final session = state[sessionId];
+    if (session == null || !canPauseSession(sessionId)) return;
+    _pausedSessionIds.add(sessionId);
+    state = state.updateSession(
+      sessionId: sessionId,
+      state: (s) => s?.copyWith(status: SessionStatus.paused, errorMessage: null),
+    );
+    _cancelRunningRequests(session);
+    TransferNotification.stop(sessionId);
   }
 
   /// Starts a session.
@@ -120,36 +170,117 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     String? resumedSessionId,
     Map<String, SendingFile>? resumedFiles,
   }) async {
+    final sessionId = resumedSessionId ?? _uuid.v4();
+    final selectedFiles = resumedFiles == null ? [for (final file in files) (id: _uuid.v4(), file: file)] : null;
+    if (selectedFiles != null) {
+      state = state.updateSession(
+        sessionId: sessionId,
+        state: (_) => SendSessionState(
+          sessionId: sessionId,
+          remoteSessionId: null,
+          background: background,
+          status: SessionStatus.waiting,
+          target: target,
+          files: {
+            for (final (:id, :file) in selectedFiles)
+              id: SendingFile(
+                file: FileDto(
+                  id: id,
+                  fileName: file.name,
+                  size: file.size,
+                  fileType: file.fileType,
+                  hash: null,
+                  preview: null,
+                  metadata: file.lastModified != null || file.lastAccessed != null
+                      ? FileMetadata(lastModified: file.lastModified, lastAccessed: file.lastAccessed)
+                      : null,
+                ),
+                token: null,
+                thumbnail: file.thumbnail,
+                asset: file.asset,
+                path: file.path,
+                bytes: file.bytes,
+                errorMessage: null,
+              ),
+          },
+          hashedFileCount: 0,
+          startTime: null,
+          endTime: null,
+          sendingTasks: [],
+          errorMessage: null,
+        ),
+      );
+    }
+    final previousTurn = _sendTurn;
+    final turnFinished = Completer<void>();
+    _sendTurn = turnFinished.future;
+    ref.notifier(queuedSendProvider).add(QueuedSend(id: sessionId, peer: target.alias, fileCount: resumedFiles?.length ?? files.length));
+    try {
+      await previousTurn;
+      if (_cancelledQueued.remove(sessionId)) return;
+      ref.notifier(queuedSendProvider).remove(sessionId);
+      await _runSession(
+        target: target,
+        files: files,
+        background: background,
+        sessionId: sessionId,
+        resumedFiles: resumedFiles,
+        selectedFilesOverride: selectedFiles,
+      );
+    } finally {
+      ref.notifier(queuedSendProvider).remove(sessionId);
+      turnFinished.complete();
+    }
+  }
+
+  /// Removes a job that has not yet started contacting its receiver.
+  void cancelQueuedSession(String sessionId) {
+    if (!ref.read(queuedSendProvider).any((job) => job.id == sessionId)) return;
+    _cancelledQueued.add(sessionId);
+    ref.notifier(queuedSendProvider).remove(sessionId);
+    state = state.removeSession(ref, sessionId);
+  }
+
+  Future<void> _runSession({
+    required Device target,
+    required List<CrossFile> files,
+    required bool background,
+    required String sessionId,
+    Map<String, SendingFile>? resumedFiles,
+    List<({String id, CrossFile file})>? selectedFilesOverride,
+  }) async {
     // Pinned to the device the user picked, so the request is not sent at all
     // if someone else answers on that address.
     final client = ref.read(httpProvider).pinnedTo(target.fingerprint);
-    final sessionId = resumedSessionId ?? _uuid.v4();
+    _pausedSessionIds.remove(sessionId);
     client.setBeamTransferId(transferId: sessionId);
     final createChecksums = ref.read(settingsProvider).createChecksums;
     final resumeHasHashes = resumedFiles?.values.any((file) => file.file.hash != null) ?? false;
 
     // The ids are assigned upfront, so the checksums calculated below
     // can be mapped back to the corresponding file.
-    final selectedFiles = [
-      if (resumedFiles == null)
-        for (final file in files) (id: _uuid.v4(), file: file)
-      else
-        for (final entry in resumedFiles.entries)
-          (
-            id: entry.key,
-            file: CrossFile(
-              name: entry.value.file.fileName,
-              fileType: entry.value.file.fileType,
-              size: entry.value.file.size,
-              thumbnail: null,
-              asset: null,
-              path: entry.value.path,
-              bytes: entry.value.bytes,
-              lastModified: entry.value.file.metadata?.lastModified,
-              lastAccessed: entry.value.file.metadata?.lastAccessed,
-            ),
-          ),
-    ];
+    final selectedFiles =
+        selectedFilesOverride ??
+        [
+          if (resumedFiles == null)
+            for (final file in files) (id: _uuid.v4(), file: file)
+          else
+            for (final entry in resumedFiles.entries)
+              (
+                id: entry.key,
+                file: CrossFile(
+                  name: entry.value.file.fileName,
+                  fileType: entry.value.file.fileType,
+                  size: entry.value.file.size,
+                  thumbnail: null,
+                  asset: null,
+                  path: entry.value.path,
+                  bytes: entry.value.bytes,
+                  lastModified: entry.value.file.metadata?.lastModified,
+                  lastAccessed: entry.value.file.metadata?.lastAccessed,
+                ),
+              ),
+        ];
 
     state = state.updateSession(
       sessionId: sessionId,
@@ -222,6 +353,11 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       } catch (error) {
         _logger.fine('Could not confirm Beam transfer support', error);
       }
+    }
+    if (beamSupported) {
+      _beamSessionIds.add(sessionId);
+    } else {
+      _beamSessionIds.remove(sessionId);
     }
     final shouldHashFiles = createChecksums || beamSupported || resumeHasHashes;
     if (state[sessionId] == null) {
@@ -335,6 +471,8 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
 
     rust_http.PrepareUploadResult? response;
     bool invalidPin;
+    bool retryBusy;
+    var busyRetries = 0;
     bool pinFirstAttempt = true;
 
     String? pin;
@@ -343,6 +481,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     try {
       do {
         invalidPin = false;
+        retryBusy = false;
         try {
           response = await client.prepareUpload(
             protocol: target.getProtocolType(),
@@ -406,6 +545,13 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
               );
               return;
             case 409:
+              if (beamSupported && resumedFiles != null && busyRetries < 5) {
+                busyRetries++;
+                retryBusy = true;
+                await sleepAsync(200 * busyRetries);
+                if (state[sessionId] == null) return;
+                break;
+              }
               state = state.updateSession(
                 sessionId: sessionId,
                 state: (s) => s?.copyWith(
@@ -449,7 +595,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
           );
           return;
         }
-      } while (invalidPin);
+      } while (invalidPin || retryBusy);
     } finally {
       _prepareUploadCancelTokens.remove(sessionId);
     }
@@ -563,6 +709,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         files: sendingFiles,
       ),
     );
+    if (state[sessionId]?.status != SessionStatus.sending) return;
 
     // Keep the process alive for the whole transfer. Started here, while the app is still in the
     // foreground, because Android 12+ rejects starting a foreground service from the background.
@@ -655,10 +802,14 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     // The transfer is over, the process no longer needs to be kept alive for it.
     TransferNotification.stop(sessionId);
 
+    if (sessionState.status == SessionStatus.paused) return;
+    _beamSessionIds.remove(sessionId);
+
     if (state[sessionId]!.status != SessionStatus.sending) {
       _logger.info('Transfer was canceled.');
     } else {
       final hasError = ref.read(fileTransferProvider).getStatuses(sessionId).any((status) => status == FileStatus.failed);
+      _recordHistory(sessionState, hasError ? SessionStatus.finishedWithErrors : SessionStatus.finished);
       if (!hasError && sessionState.background == true) {
         // close session because everything is fine and it is in background
         closeSession(sessionId);
@@ -859,6 +1010,8 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     }
     final remoteSessionId = sessionState.remoteSessionId;
 
+    _recordHistory(sessionState, SessionStatus.canceledBySender);
+
     _cancelRunningRequests(sessionState);
 
     if (remoteSessionId == null) {
@@ -896,6 +1049,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     if (sessionState == null) {
       return;
     }
+    _recordHistory(sessionState, SessionStatus.canceledByReceiver);
     TransferNotification.stop(sessionId);
     _cancelRunningRequests(sessionState);
 
@@ -923,13 +1077,32 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     }
   }
 
+  void _recordHistory(SendSessionState session, SessionStatus status) {
+    final preferences = ref.read(sendRecoveryPreferencesProvider);
+    if (preferences == null || session.files.isEmpty) return;
+    final entry = SendHistoryEntry.fromSession(session, status);
+    _sendHistorySaveQueue = _sendHistorySaveQueue
+        .then((_) => SendHistoryStore(preferences).record(entry))
+        .catchError((Object error, StackTrace stackTrace) => _logger.warning('Could not save send history', error, stackTrace));
+  }
+
   /// Closes the session
   void closeSession(String sessionId) {
     final sessionState = state[sessionId];
     if (sessionState == null) {
       return;
     }
+    if (const {
+      SessionStatus.finished,
+      SessionStatus.finishedWithErrors,
+      SessionStatus.canceledBySender,
+      SessionStatus.canceledByReceiver,
+    }.contains(sessionState.status)) {
+      _recordHistory(sessionState, sessionState.status);
+    }
     TransferNotification.stop(sessionId);
+    _beamSessionIds.remove(sessionId);
+    _pausedSessionIds.remove(sessionId);
     _hashCancelTokens.remove(sessionId)?.cancel();
     _prepareUploadCancelTokens.remove(sessionId)?.cancel();
     state = state.removeSession(ref, sessionId);
@@ -940,6 +1113,10 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   }
 
   void clearAllSessions() {
+    _cancelledQueued.addAll(ref.read(queuedSendProvider).map((job) => job.id));
+    ref.notifier(queuedSendProvider).clear();
+    _beamSessionIds.clear();
+    _pausedSessionIds.clear();
     for (final sessionId in state.keys) {
       TransferNotification.stop(sessionId);
     }

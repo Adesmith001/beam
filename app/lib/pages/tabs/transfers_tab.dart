@@ -3,6 +3,7 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/receive_history_page.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
+import 'package:localsend_app/provider/network/send_history_store.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_isolates/model/session_status.dart';
@@ -15,18 +16,34 @@ class TransfersTab extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final sends = context.watch(sendProvider).values.toList();
+    final queued = context.watch(queuedSendProvider);
+    final sends = context.watch(sendProvider).values.where((session) => !queued.any((job) => job.id == session.sessionId)).toList();
     final receive = context.watch(serverProvider)?.session;
     final progress = context.watch(fileTransferProvider);
+    final preferences = context.ref.read(sendRecoveryPreferencesProvider);
+    final sendHistory = preferences == null
+        ? const <SendHistoryEntry>[]
+        : SendHistoryStore(preferences).read().where((entry) => !sends.any((session) => session.sessionId == entry.id)).toList();
 
     return Column(
       children: [
-        if (sends.isNotEmpty || receive != null)
+        if (queued.isNotEmpty || sends.isNotEmpty || receive != null)
           ConstrainedBox(
             constraints: const BoxConstraints(maxHeight: 280),
             child: ListView(
               shrinkWrap: true,
               children: [
+                for (final job in queued)
+                  ListTile(
+                    leading: const Icon(Icons.hourglass_bottom),
+                    title: Text(job.peer),
+                    subtitle: Text('${t.general.queue} · ${t.general.files}: ${job.fileCount}'),
+                    trailing: IconButton(
+                      tooltip: t.general.cancel,
+                      icon: const Icon(Icons.close),
+                      onPressed: () => context.ref.notifier(sendProvider).cancelQueuedSession(job.id),
+                    ),
+                  ),
                 for (final session in sends)
                   _TransferTile(
                     sessionId: session.sessionId,
@@ -34,7 +51,11 @@ class TransfersTab extends StatelessWidget {
                     title: t.progressPage.titleSending,
                     sending: true,
                     status: session.status,
-                    canResume: session.remoteSessionId == null && session.status == SessionStatus.finishedWithErrors,
+                    canResume: canResumeSend(session),
+                    canPause: context.ref.notifier(sendProvider).canPauseSession(session.sessionId),
+                    error: session.status == SessionStatus.paused
+                        ? null
+                        : session.errorMessage ?? (session.files.values.map((file) => file.errorMessage).whereType<String>().firstOrNull),
                     progress: _progress(
                       progress,
                       session.sessionId,
@@ -63,6 +84,21 @@ class TransfersTab extends StatelessWidget {
               ],
             ),
           ),
+        if (sendHistory.isNotEmpty)
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 200),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
+                for (final entry in sendHistory)
+                  ListTile(
+                    leading: const Icon(Icons.history),
+                    title: Text(entry.peer),
+                    subtitle: Text('${_historyStatus(entry.status)} · ${t.general.files}: ${entry.fileCount}'),
+                  ),
+              ],
+            ),
+          ),
         const Expanded(child: ReceiveHistoryPage(embedded: true)),
       ],
     );
@@ -76,6 +112,14 @@ class TransfersTab extends StatelessWidget {
     }
     return files.fold<double>(0, (sum, file) => sum + file.$2 * notifier.getProgress(sessionId: sessionId, fileId: file.$1)) / total;
   }
+
+  static String _historyStatus(SessionStatus status) => switch (status) {
+    SessionStatus.finished => t.general.finished,
+    SessionStatus.finishedWithErrors => t.progressPage.total.title.finishedError,
+    SessionStatus.canceledBySender => t.progressPage.total.title.canceledSender,
+    SessionStatus.canceledByReceiver => t.progressPage.total.title.canceledReceiver,
+    _ => t.general.finished,
+  };
 }
 
 class _TransferTile extends StatelessWidget {
@@ -85,6 +129,8 @@ class _TransferTile extends StatelessWidget {
   final bool sending;
   final SessionStatus status;
   final bool canResume;
+  final bool canPause;
+  final String? error;
   final double? progress;
 
   const _TransferTile({
@@ -94,6 +140,8 @@ class _TransferTile extends StatelessWidget {
     required this.sending,
     required this.status,
     this.canResume = false,
+    this.canPause = false,
+    this.error,
     required this.progress,
   });
 
@@ -102,6 +150,7 @@ class _TransferTile extends StatelessWidget {
     final statusText = switch (status) {
       SessionStatus.waiting => t.sendPage.waiting,
       SessionStatus.sending => title,
+      SessionStatus.paused => t.beam.paused,
       SessionStatus.finished => t.general.finished,
       SessionStatus.finishedWithErrors => t.progressPage.total.title.finishedError,
       SessionStatus.canceledBySender => t.progressPage.total.title.canceledSender,
@@ -117,14 +166,36 @@ class _TransferTile extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(statusText),
+          if (error != null) Text(error!, maxLines: 2, overflow: TextOverflow.ellipsis),
           if (progress != null) LinearProgressIndicator(value: progress!.clamp(0, 1), semanticsLabel: statusText),
         ],
       ),
-      trailing: canResume
+      trailing: status == SessionStatus.paused
+          ? Wrap(
+              children: [
+                IconButton(
+                  tooltip: t.beam.resume,
+                  icon: const Icon(Icons.play_arrow),
+                  onPressed: () => context.ref.notifier(sendProvider).resumeSession(sessionId),
+                ),
+                IconButton(
+                  tooltip: t.general.cancel,
+                  icon: const Icon(Icons.close),
+                  onPressed: () => context.ref.notifier(sendProvider).cancelSession(sessionId),
+                ),
+              ],
+            )
+          : canResume
           ? IconButton(
-              tooltip: t.beam.retry,
+              tooltip: status == SessionStatus.paused ? t.beam.resume : t.beam.retry,
               icon: const Icon(Icons.refresh),
               onPressed: () => context.ref.notifier(sendProvider).resumeSession(sessionId),
+            )
+          : canPause
+          ? IconButton(
+              tooltip: t.beam.pause,
+              icon: const Icon(Icons.pause),
+              onPressed: () => context.ref.notifier(sendProvider).pauseSession(sessionId),
             )
           : null,
       onTap: status == SessionStatus.waiting

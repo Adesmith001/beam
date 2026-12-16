@@ -35,7 +35,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::sync::{Mutex, Notify, mpsc, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use web::WebState;
@@ -67,6 +67,7 @@ pub(crate) struct V2State {
 
     /// The single upload session slot. Only one session can be active at a time.
     pub(crate) session: Mutex<Option<SessionStateV2>>,
+    pub(crate) session_changed: Notify,
 
     /// Maps client IPs to the number of failed PIN attempts.
     pub(crate) pin_attempts: Mutex<LruCache<IpAddr, u32>>,
@@ -112,6 +113,7 @@ impl AppState {
                 verify_checksums: config.verify_checksums,
                 event_tx: config.event_tx,
                 session: Mutex::new(None),
+                session_changed: Notify::new(),
                 pin_attempts: Mutex::new(LruCache::new(NonZeroUsize::new(200).unwrap())),
                 beam_checkpoint_root: OnceLock::new(),
             })
@@ -222,8 +224,7 @@ impl ServerHandle {
     /// Cancels the active v2 upload session if it matches `session_id`,
     /// e.g. because the user aborted the transfer on the receiving side.
     ///
-    /// Uploads that are already in progress still run to completion, but new
-    /// upload requests fail and a new session can be created.
+    /// Active uploads are stopped before the session slot is released.
     /// No [ServerEventV2::SessionEnd] is emitted: the application initiated
     /// the cancellation itself.
     ///
@@ -232,14 +233,7 @@ impl ServerHandle {
         let Some(v2) = &self.v2 else {
             return false;
         };
-        let mut slot = v2.session.lock().await;
-        match slot.as_ref() {
-            Some(SessionStateV2::Active(session)) if session.session_id == session_id => {
-                *slot = None;
-                true
-            }
-            _ => false,
-        }
+        v2::cancel_active_session(v2, session_id, None).await
     }
 }
 
