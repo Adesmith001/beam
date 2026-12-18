@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/send/sending_file.dart';
@@ -8,6 +9,7 @@ import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/model/session_status.dart';
 import 'package:logging/logging.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 
 final _logger = Logger('SendRecovery');
 
@@ -15,6 +17,40 @@ final _logger = Logger('SendRecovery');
 /// reprepare over pinned TLS to obtain valid remote tokens.
 class SendRecoveryStore {
   static const key = 'beam.sendRecovery.v1';
+  static const _assetPrefix = 'beam-asset-id:';
+
+  static String? assetIdFromPath(String? path) =>
+      path?.startsWith(_assetPrefix) == true ? Uri.decodeComponent(path!.substring(_assetPrefix.length)) : null;
+
+  static Future<({AssetEntity entity, String path, int size})?> _lookupAsset(String id) async {
+    final entity = await AssetEntity.fromId(id);
+    final file = await entity?.originFile;
+    if (entity == null || file == null) return null;
+    return (entity: entity, path: file.path, size: await File(file.path).length());
+  }
+
+  /// Reopens photo-library sources from their stable IDs before retrying.
+  /// A moved, revoked, or changed asset remains retryable after reauthorization.
+  static Future<Map<String, SendingFile>> reopenAssets(
+    Map<String, SendingFile> files, {
+    Future<({AssetEntity entity, String path, int size})?> Function(String id)? lookup,
+  }) async {
+    final resolver = lookup ?? _lookupAsset;
+    final reopened = <String, SendingFile>{};
+    for (final entry in files.entries) {
+      final file = entry.value;
+      final assetId = file.asset?.id ?? assetIdFromPath(file.path);
+      if (assetId == null) {
+        reopened[entry.key] = file;
+        continue;
+      }
+      final source = await resolver(assetId);
+      if (source == null) throw FileSystemException('Photo library asset is no longer available', assetId);
+      if (source.size != file.file.size) throw FileSystemException('Photo library asset changed size', assetId);
+      reopened[entry.key] = file.copyWith(asset: source.entity, path: source.path);
+    }
+    return reopened;
+  }
 
   final SharedPreferences preferences;
 
@@ -62,7 +98,7 @@ class SendRecoveryStore {
             token: null,
             thumbnail: null,
             asset: null,
-            path: saved['path'] as String?,
+            path: saved['assetId'] is String ? '$_assetPrefix${Uri.encodeComponent(saved['assetId'] as String)}' : saved['path'] as String?,
             bytes: (saved['bytes'] as List<dynamic>?)?.cast<int>(),
             errorMessage: null,
           );
@@ -126,7 +162,8 @@ class SendRecoveryStore {
                   'preview': file.file.preview,
                   'modified': file.file.metadata?.lastModified,
                   'accessed': file.file.metadata?.lastAccessed,
-                  'path': file.path,
+                  'path': file.asset != null || assetIdFromPath(file.path) != null ? null : file.path,
+                  'assetId': file.asset?.id ?? assetIdFromPath(file.path),
                   'bytes': file.bytes,
                 },
             ],

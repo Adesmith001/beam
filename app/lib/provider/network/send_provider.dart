@@ -218,13 +218,26 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     try {
       await previousTurn;
       if (_cancelledQueued.remove(sessionId)) return;
+      Map<String, SendingFile>? readyFiles = resumedFiles;
+      if (resumedFiles != null) {
+        try {
+          readyFiles = await SendRecoveryStore.reopenAssets(resumedFiles);
+        } catch (error) {
+          state = state.updateSession(
+            sessionId: sessionId,
+            state: (current) => current?.copyWith(status: SessionStatus.finishedWithErrors, errorMessage: error.toString()),
+          );
+          return;
+        }
+      }
+      if (_cancelledQueued.remove(sessionId) || state[sessionId] == null) return;
       ref.notifier(queuedSendProvider).remove(sessionId);
       await _runSession(
         target: target,
         files: files,
         background: background,
         sessionId: sessionId,
-        resumedFiles: resumedFiles,
+        resumedFiles: readyFiles,
         selectedFilesOverride: selectedFiles,
       );
     } finally {
@@ -273,7 +286,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
                   fileType: entry.value.file.fileType,
                   size: entry.value.file.size,
                   thumbnail: null,
-                  asset: null,
+                  asset: entry.value.asset,
                   path: entry.value.path,
                   bytes: entry.value.bytes,
                   lastModified: entry.value.file.metadata?.lastModified,

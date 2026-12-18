@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
@@ -30,6 +31,7 @@ import 'package:mockito/mockito.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:test/test.dart';
+import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 
 import '../../mocks.mocks.dart';
 
@@ -280,6 +282,32 @@ void main() {
     expect(restored.files.keys.single, 'stable-file');
     expect(restored.files.values.single.file.hash, 'original-sha256');
     expect(restored.files.values.single.token, isNull);
+
+    final asset = AssetEntity(id: 'library/photo:1', typeInt: 1, width: 1, height: 1);
+    final assetSession = session.copyWith(
+      files: {'stable-file': session.files.values.single.copyWith(asset: asset, path: '/temporary/photo.jpg')},
+    );
+    await store.save({session.sessionId: assetSession});
+    final saved = jsonDecode(preferences.getStringList(SendRecoveryStore.key)!.single) as Map<String, dynamic>;
+    final savedFile = (saved['files'] as List).single as Map<String, dynamic>;
+    expect(savedFile['assetId'], asset.id);
+    expect(savedFile['path'], isNull);
+
+    final assetRestored = store.restore().values.single;
+    expect(SendRecoveryStore.assetIdFromPath(assetRestored.files.values.single.path), asset.id);
+    await store.save({session.sessionId: assetRestored});
+    expect(SendRecoveryStore.assetIdFromPath(store.restore().values.single.files.values.single.path), asset.id);
+    final reopened = await SendRecoveryStore.reopenAssets(
+      assetRestored.files,
+      lookup: (id) async => (entity: asset, path: '/reopened/photo.jpg', size: 7),
+    );
+    expect(reopened.values.single.path, '/reopened/photo.jpg');
+    expect(reopened.values.single.asset?.id, asset.id);
+    await expectLater(
+      SendRecoveryStore.reopenAssets(assetRestored.files, lookup: (id) async => (entity: asset, path: '/changed/photo.jpg', size: 8)),
+      throwsA(isA<FileSystemException>()),
+    );
+    await expectLater(SendRecoveryStore.reopenAssets(assetRestored.files, lookup: (id) async => null), throwsA(isA<FileSystemException>()));
   });
 
   test('send history keeps terminal metadata without source paths or bytes', () async {
