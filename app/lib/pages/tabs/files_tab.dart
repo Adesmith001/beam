@@ -30,6 +30,24 @@ class FilesTab extends StatelessWidget {
 
   const FilesTab({required this.onChooseDevice, super.key});
 
+  Future<void> _addClipboardText(BuildContext context) async {
+    try {
+      final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+      if (!context.mounted) return;
+      if (text == null || text.trim().isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.beam.clipboardEmpty)));
+        return;
+      }
+      if (text.length > 1000000) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.beam.clipboardTooLarge)));
+        return;
+      }
+      context.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: text));
+    } catch (_) {
+      if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.general.error)));
+    }
+  }
+
   Future<void> _addFiles(BuildContext context, List<CrossFile> files) async {
     if (context.mounted && files.isNotEmpty) {
       await context.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: files, converter: Future.value));
@@ -336,6 +354,12 @@ class FilesTab extends StatelessWidget {
                       _ => () async => ref.global.dispatchAsync(PickFileAction(option: source, context: context)),
                     },
                   ),
+                ListTile(
+                  leading: Icon(Icons.content_paste, color: colors.primary),
+                  title: Text(t.beam.addClipboardText),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async => _addClipboardText(context),
+                ),
                 ListTile(
                   leading: Icon(Icons.history, color: colors.primary),
                   title: Text(t.receiveHistoryPage.title),

@@ -289,6 +289,15 @@ class Translations$beam$en {
   /// en: 'Clear recent files'
   String get clearRecentFiles => 'Clear recent files';
 
+  /// en: 'Add clipboard text'
+  String get addClipboardText => 'Add clipboard text';
+
+  /// en: 'The clipboard has no text'
+  String get clipboardEmpty => 'The clipboard has no text';
+
+  /// en: 'Clipboard text is too large to add'
+  String get clipboardTooLarge => 'Clipboard text is too large to add';
+
   /// en: 'Add to favorites'
   String get addToFavorites => 'Add to favorites';
 
