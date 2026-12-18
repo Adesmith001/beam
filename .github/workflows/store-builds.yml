@@ -1,0 +1,149 @@
+name: Store builds
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Store version
+        required: true
+        default: '1.0.0'
+      build_number:
+        description: Increasing store build number
+        required: true
+      upload_testflight:
+        description: Upload the signed IPA to TestFlight
+        type: boolean
+        default: false
+      upload_play_internal:
+        description: Upload to an existing Google Play internal testing track
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: '3.41.9'
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: flutter-actions/setup-flutter@v4
+        with:
+          version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - run: rustup toolchain install --profile minimal
+      - name: Configure upload signing
+        env:
+          KEYSTORE: ${{ secrets.BEAM_ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.BEAM_ANDROID_STORE_PASSWORD }}
+          KEY_PASSWORD: ${{ secrets.BEAM_ANDROID_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.BEAM_ANDROID_KEY_ALIAS }}
+        run: |
+          test -n "$KEYSTORE" && test -n "$STORE_PASSWORD" && test -n "$KEY_PASSWORD" && test -n "$KEY_ALIAS" || { echo 'Android signing secrets are missing'; exit 1; }
+          printf '%s' "$KEYSTORE" | base64 --decode > "$RUNNER_TEMP/beam-upload.jks"
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          values = {'storeFile': os.environ['RUNNER_TEMP'] + '/beam-upload.jks', 'storePassword': os.environ['STORE_PASSWORD'], 'keyPassword': os.environ['KEY_PASSWORD'], 'keyAlias': os.environ['KEY_ALIAS']}
+          def escape(value):
+              return value.replace('\\', '\\\\').replace('\n', '\\n').replace('\r', '\\r').replace('=', '\\=').replace(':', '\\:').replace(' ', '\\ ')
+          Path('app/android/key.properties').write_text(''.join(f'{k}={escape(v)}\n' for k, v in values.items()))
+          PY
+      - name: Build signed Android bundle
+        working-directory: app
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: flutter build appbundle --release --build-name "$VERSION" --build-number "$BUILD_NUMBER"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: beam-android-store
+          path: app/build/app/outputs/bundle/release/*.aab
+          if-no-files-found: error
+      - uses: ruby/setup-ruby@v1
+        if: ${{ inputs.upload_play_internal }}
+        with:
+          ruby-version: '3.3'
+      - name: Upload to Google Play internal testing
+        if: ${{ inputs.upload_play_internal }}
+        env:
+          PLAY_KEY: ${{ secrets.BEAM_PLAY_SERVICE_ACCOUNT_JSON }}
+        run: |
+          test -n "$PLAY_KEY" || { echo 'Google Play service account secret is missing'; exit 1; }
+          printf '%s' "$PLAY_KEY" > "$RUNNER_TEMP/play.json"
+          gem install fastlane --no-document
+          aab=$(find app/build/app/outputs/bundle/release -name '*.aab' -print -quit)
+          fastlane supply --aab "$aab" --json_key "$RUNNER_TEMP/play.json" --package_name com.adesmith001.beam --track internal --skip_upload_metadata true --skip_upload_images true --skip_upload_screenshots true
+
+  ios:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v6
+      - uses: flutter-actions/setup-flutter@v4
+        with:
+          version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - run: rustup toolchain install --profile minimal
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '3.3'
+      - run: gem install xcodeproj fastlane --no-document
+      - name: Configure distribution signing
+        env:
+          CERTIFICATE: ${{ secrets.BEAM_IOS_CERTIFICATE_BASE64 }}
+          CERT_PASSWORD: ${{ secrets.BEAM_IOS_CERTIFICATE_PASSWORD }}
+          APP_PROFILE: ${{ secrets.BEAM_IOS_APP_PROFILE_BASE64 }}
+          SHARE_PROFILE: ${{ secrets.BEAM_IOS_SHARE_PROFILE_BASE64 }}
+          TEAM_ID: ${{ secrets.BEAM_APPLE_TEAM_ID }}
+        run: |
+          test -n "$CERTIFICATE" && test -n "$CERT_PASSWORD" && test -n "$APP_PROFILE" && test -n "$SHARE_PROFILE" && test -n "$TEAM_ID" || { echo 'iOS signing secrets are missing'; exit 1; }
+          KEYCHAIN="$RUNNER_TEMP/beam.keychain-db"
+          security create-keychain -p beam-ci "$KEYCHAIN"
+          security unlock-keychain -p beam-ci "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security list-keychains -d user -s "$KEYCHAIN" login.keychain-db
+          printf '%s' "$CERTIFICATE" | base64 -D > "$RUNNER_TEMP/beam.p12"
+          security import "$RUNNER_TEMP/beam.p12" -k "$KEYCHAIN" -P "$CERT_PASSWORD" -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k beam-ci "$KEYCHAIN" >/dev/null
+          mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
+          for kind in APP SHARE; do
+            if [ "$kind" = APP ]; then profile="$APP_PROFILE"; else profile="$SHARE_PROFILE"; fi
+            printf '%s' "$profile" | base64 -D > "$RUNNER_TEMP/$kind.mobileprovision"
+            security cms -D -i "$RUNNER_TEMP/$kind.mobileprovision" > "$RUNNER_TEMP/$kind.plist"
+            uuid=$(/usr/libexec/PlistBuddy -c 'Print:UUID' "$RUNNER_TEMP/$kind.plist")
+            cp "$RUNNER_TEMP/$kind.mobileprovision" "$HOME/Library/MobileDevice/Provisioning Profiles/$uuid.mobileprovision"
+          done
+          ruby support/scripts/configure_store_signing.rb
+      - name: Build signed IPA
+        working-directory: app
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: flutter build ipa --release --build-name "$VERSION" --build-number "$BUILD_NUMBER" --export-options-plist "$RUNNER_TEMP/beam-export.plist"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: beam-ios-store
+          path: app/build/ios/ipa/*.ipa
+          if-no-files-found: error
+      - name: Upload to TestFlight
+        if: ${{ inputs.upload_testflight }}
+        env:
+          KEY_ID: ${{ secrets.BEAM_ASC_KEY_ID }}
+          ISSUER_ID: ${{ secrets.BEAM_ASC_ISSUER_ID }}
+          PRIVATE_KEY: ${{ secrets.BEAM_ASC_PRIVATE_KEY }}
+        run: |
+          test -n "$KEY_ID" && test -n "$ISSUER_ID" && test -n "$PRIVATE_KEY" || { echo 'App Store Connect API secrets are missing'; exit 1; }
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          Path(os.environ['RUNNER_TEMP'], 'asc.json').write_text(json.dumps({'key_id': os.environ['KEY_ID'], 'issuer_id': os.environ['ISSUER_ID'], 'key': os.environ['PRIVATE_KEY']}))
+          PY
+          ipa=$(find app/build/ios/ipa -name '*.ipa' -print -quit)
+          fastlane pilot upload --ipa "$ipa" --api_key_path "$RUNNER_TEMP/asc.json" --skip_waiting_for_build_processing true

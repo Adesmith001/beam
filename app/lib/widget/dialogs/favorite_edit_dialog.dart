@@ -37,6 +37,29 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
   String? _error;
   String? _portError;
 
+  Future<bool> _confirmFingerprint(String fingerprint) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(t.beam.confirmDeviceIdentity),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(t.beam.compareDeviceFingerprint),
+            const SizedBox(height: 12),
+            SelectableText(fingerprint),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(t.general.cancel)),
+          FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.general.confirm)),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -180,21 +203,48 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                       return;
                     }
 
-                    await ref
-                        .redux(favoritesProvider)
-                        .dispatchAsync(
-                          UpdateFavoriteAction(
-                            existingFavorite.copyWith(
+                    setState(() => _fetching = true);
+                    try {
+                      if (_autoAccept && !existingFavorite.autoAccept) {
+                        if (!ref.read(settingsProvider).https) throw StateError(t.beam.encryptionRequiredForTrust);
+                        final response = await ref
+                            .read(httpProvider)
+                            .pinnedTo(existingFavorite.fingerprint)
+                            .register(
+                              protocol: ProtocolType.https,
                               ip: _ipController.text,
                               port: port,
-                              alias: trimmedNewAlias,
-                              customAlias: existingFavorite.customAlias || trimmedNewAlias != existingFavorite.alias,
-                              autoAccept: _autoAccept,
+                              payload: ref.read(deviceFullInfoProvider).toRegisterDto(),
+                            );
+                        if (response.certFingerprint != existingFavorite.fingerprint) throw StateError(t.beam.deviceIdentityChanged);
+                        if (!mounted || !(await _confirmFingerprint(existingFavorite.fingerprint))) {
+                          if (mounted) setState(() => _fetching = false);
+                          return;
+                        }
+                      }
+                      await ref
+                          .redux(favoritesProvider)
+                          .dispatchAsync(
+                            UpdateFavoriteAction(
+                              existingFavorite.copyWith(
+                                ip: _ipController.text,
+                                port: port,
+                                alias: trimmedNewAlias,
+                                customAlias: existingFavorite.customAlias || trimmedNewAlias != existingFavorite.alias,
+                                autoAccept: _autoAccept,
+                              ),
                             ),
-                          ),
-                        );
-                    if (context.mounted) {
-                      context.pop();
+                          );
+                      if (context.mounted) {
+                        context.pop();
+                      }
+                    } catch (error) {
+                      if (mounted) {
+                        setState(() {
+                          _fetching = false;
+                          _error = error.toString();
+                        });
+                      }
                     }
                   } else {
                     // Add new favorite
@@ -221,6 +271,15 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                       // Without encryption there is no certificate to pin, so the claimed fingerprint is all there is to compare.
                       if (knownFingerprint != null && response.fingerprint != knownFingerprint) {
                         throw StateError('The device at $ip:$port is not the selected device.');
+                      }
+                      if (_autoAccept && (!https || response.certFingerprint == null)) throw StateError(t.beam.encryptionRequiredForTrust);
+                      if (https && (knownFingerprint == null || _autoAccept)) {
+                        final fingerprint = response.certFingerprint;
+                        if (fingerprint == null) throw StateError(t.beam.deviceIdentityChanged);
+                        if (!mounted || !(await _confirmFingerprint(fingerprint))) {
+                          if (mounted) setState(() => _fetching = false);
+                          return;
+                        }
                       }
 
                       final name = _aliasController.text.trim();

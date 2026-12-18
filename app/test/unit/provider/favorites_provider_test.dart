@@ -117,6 +117,16 @@ void main() {
     expect(favorite.autoAccept, isFalse);
     expect(favorite.copyWith(autoAccept: true).toJson()['autoAccept'], isTrue);
   });
+
+  test('revocation applies only to the active sender with automatic permission', () {
+    final trusted = _createDevice('trusted', fingerprint: 'CERT').copyWith(autoAccept: true);
+    final other = _createDevice('other', fingerprint: 'OTHER').copyWith(autoAccept: true);
+    expect(autoAcceptRevokedForSender([trusted, other], [other], 'CERT'), isTrue);
+    expect(autoAcceptRevokedForSender([trusted, other], [trusted.copyWith(autoAccept: false), other], 'CERT'), isTrue);
+    expect(autoAcceptRevokedForSender([trusted, other], [other], 'OTHER'), isFalse);
+    expect(autoAcceptRevokedForSender([trusted], [trusted], 'CERT'), isFalse);
+    expect(autoAcceptRevokedForSender([trusted], [], ''), isFalse);
+  });
 }
 
 FavoriteDevice _createDevice(

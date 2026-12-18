@@ -17,8 +17,12 @@ import 'package:refena_flutter/refena_flutter.dart';
 import '../mocks.mocks.dart';
 
 class _Settings extends Fake implements SettingsState {
+  _Settings({this.secure = false});
+
+  final bool secure;
+
   @override
-  bool get https => false;
+  bool get https => secure;
 
   @override
   int get port => 53317;
@@ -100,10 +104,15 @@ void main() {
     when(persistence.setFavorites(any)).thenAnswer((_) async {});
   });
 
-  Future<void> pumpEditor(WidgetTester tester) async {
+  Future<void> pumpEditor(WidgetTester tester, {bool https = false}) async {
     await tester.pumpWidget(
       RefenaScope(
-        overrides: [persistenceProvider.overrideWithValue(persistence)],
+        overrides: [
+          persistenceProvider.overrideWithValue(persistence),
+          settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(persistence, _Settings(secure: https))),
+          deviceFullInfoProvider.overrideWithBuilder((ref) => _device('LOCAL')),
+          httpProvider.overrideWithBuilder((ref) => _Http(_AnsweringClient(certFingerprint: 'fingerprint', claimedFingerprint: 'fingerprint'))),
+        ],
         child: MaterialApp(
           home: Builder(
             builder: (context) => TextButton(
@@ -166,7 +175,7 @@ void main() {
   });
 
   testWidgets('automatic receive requires an explicit device opt-in', (tester) async {
-    await pumpEditor(tester);
+    await pumpEditor(tester, https: true);
     await openEditor(tester);
 
     expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
@@ -175,17 +184,45 @@ void main() {
     await tester.tap(find.text(t.general.confirm));
     await tester.pumpAndSettle();
 
+    expect(find.text(t.beam.confirmDeviceIdentity), findsOneWidget);
+    verifyNever(persistence.setFavorites(any));
+    await tester.tap(find.text(t.general.confirm).last);
+    await tester.pumpAndSettle();
+
     verify(persistence.setFavorites([_favorite.copyWith(autoAccept: true)])).called(1);
   });
 
+  testWidgets('declining fingerprint confirmation leaves automatic receive disabled', (tester) async {
+    await pumpEditor(tester, https: true);
+    await openEditor(tester);
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.text(t.general.confirm));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t.general.cancel).last);
+    await tester.pumpAndSettle();
+    verifyNever(persistence.setFavorites(any));
+    expect(find.byType(FavoriteEditDialog), findsOneWidget);
+  });
+
+  testWidgets('automatic receive cannot be enabled while encryption is off', (tester) async {
+    await pumpEditor(tester);
+    await openEditor(tester);
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.tap(find.text(t.general.confirm));
+    await tester.pumpAndSettle();
+    verifyNever(persistence.setFavorites(any));
+    expect(find.byType(FavoriteEditDialog), findsOneWidget);
+    expect(find.text(t.general.error), findsOneWidget);
+  });
+
   group('adding a favorite', () {
-    Future<void> addFavorite(WidgetTester tester, _Http http, {Device? prefilledDevice}) async {
+    Future<void> addFavorite(WidgetTester tester, _Http http, {Device? prefilledDevice, bool secure = false}) async {
       when(persistence.getFavorites()).thenReturn([]);
       await tester.pumpWidget(
         RefenaScope(
           overrides: [
             persistenceProvider.overrideWithValue(persistence),
-            settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(persistence, _Settings())),
+            settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(persistence, _Settings(secure: secure))),
             deviceFullInfoProvider.overrideWithBuilder((ref) => _device('TEST')),
             httpProvider.overrideWithBuilder((ref) => http),
           ],
@@ -214,6 +251,18 @@ void main() {
       await addFavorite(tester, http);
 
       expect(http.pins, isEmpty);
+      verify(persistence.setFavorites(argThat(predicate<List<FavoriteDevice>>((devices) => devices.single.fingerprint == 'CERT')))).called(1);
+    });
+
+    testWidgets('a typed HTTPS address waits for fingerprint confirmation', (tester) async {
+      final http = _Http(_AnsweringClient(certFingerprint: 'CERT', claimedFingerprint: 'CLAIMED'));
+      await addFavorite(tester, http, secure: true);
+      expect(find.text(t.beam.confirmDeviceIdentity), findsOneWidget);
+      expect(find.text('CERT'), findsOneWidget);
+      verifyNever(persistence.setFavorites(any));
+
+      await tester.tap(find.text(t.general.confirm).last);
+      await tester.pumpAndSettle();
       verify(persistence.setFavorites(argThat(predicate<List<FavoriteDevice>>((devices) => devices.single.fingerprint == 'CERT')))).called(1);
     });
 

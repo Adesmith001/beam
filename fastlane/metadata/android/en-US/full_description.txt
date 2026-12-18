@@ -1,7 +1,5 @@
-LocalSend is an open source app to share files and messages between nearby devices using the local wifi network.
-The communication between devices is entirely end-to-end encrypted via HTTPS.
-No Internet required. No tracking*. No ads.
+Beam shares files with nearby devices over a local network. Select files, connect to a nearby device, and review incoming transfers before saving them.
 
-Currently, this app is available on Android, iOS, macOS, Windows and Linux. You can find all download options on the official homepage.
+Browse authorized files and media, organize a send selection, and follow transfer progress in one place. Beam supports compatible LocalSend devices and offers verified transfers between Beam peers.
 
-*The operating system may still gather usage data.
+Local transfers do not require an account or an internet connection. Both devices need a reachable local network.
