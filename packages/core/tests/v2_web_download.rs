@@ -14,6 +14,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::io::AsyncReadExt;
 use tokio::sync::{mpsc, oneshot};
 
@@ -346,6 +347,81 @@ async fn test_upload_page() {
     assert!(i18n.contains_key("busy"));
     assert!(i18n.contains_key("uploadRejected"));
     assert!(i18n.contains_key("dropHint"));
+}
+
+#[tokio::test]
+async fn test_expiring_upload_page_rejects_browser_requests() {
+    let (v2_event_tx, _v2_event_rx) = mpsc::channel::<ServerEventV2>(16);
+    let (_stop_tx, stop_rx) = oneshot::channel::<()>();
+    let handle = start_with_port(
+        0,
+        None,
+        ClientInfo {
+            alias: "Test Server".to_string(),
+            version: "2.2".to_string(),
+            device_model: None,
+            device_type: None,
+            token: "server-fingerprint".to_string(),
+        },
+        None,
+        Some(ServerConfigV2 {
+            pin: None,
+            verify_checksums: true,
+            event_tx: v2_event_tx,
+        }),
+        WebConfig {
+            mode: WebMode::UploadExpiring(Duration::from_secs(2)),
+            ..WebConfig::default()
+        },
+        stop_rx,
+    )
+    .await
+    .unwrap();
+    let client = localsend::reqwest::Client::new();
+    let base_url = format!("http://127.0.0.1:{}", handle.port());
+    assert_eq!(
+        client
+            .get(&base_url)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        200
+    );
+
+    tokio::time::sleep(Duration::from_millis(2100)).await;
+    assert_eq!(
+        client
+            .get(&base_url)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        403
+    );
+    assert_eq!(
+        client
+            .post(format!("{base_url}/api/localsend/v2/prepare-upload"))
+            .body("{}")
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        403
+    );
+    assert_eq!(
+        client
+            .post(format!("{base_url}/api/localsend/v2/upload"))
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .as_u16(),
+        403
+    );
 }
 
 #[tokio::test]

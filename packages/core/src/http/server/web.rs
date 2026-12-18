@@ -17,6 +17,7 @@ use std::collections::HashMap;
 use std::net::IpAddr;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot, Mutex};
 use tokio_stream::StreamExt;
 
@@ -113,6 +114,10 @@ pub enum WebMode {
     /// The upload page: web browsers upload files
     /// via the v2 `prepare-upload`/`upload` endpoints.
     Upload,
+
+    /// The upload page is available for a bounded time. Existing native peers
+    /// with TLS client certificates may still use the v2 endpoints afterwards.
+    UploadExpiring(Duration),
 }
 
 /// The HTML pages served to browsers.
@@ -246,7 +251,7 @@ pub(crate) enum WebShare {
     Download(Arc<WebDownloadState>),
 
     /// The upload page.
-    Upload,
+    Upload { expires_at: Option<Instant> },
 }
 
 impl WebShare {
@@ -254,8 +259,12 @@ impl WebShare {
     pub(crate) fn download(&self) -> Option<&Arc<WebDownloadState>> {
         match self {
             WebShare::Download(download) => Some(download),
-            WebShare::Disabled | WebShare::Upload => None,
+            WebShare::Disabled | WebShare::Upload { .. } => None,
         }
+    }
+
+    pub(crate) fn upload_expired(&self) -> bool {
+        matches!(self, WebShare::Upload { expires_at: Some(deadline) } if Instant::now() >= *deadline)
     }
 }
 
@@ -266,7 +275,10 @@ impl From<WebMode> for WebShare {
             WebMode::Download(download) => {
                 WebShare::Download(Arc::new(WebDownloadState::new(download)))
             }
-            WebMode::Upload => WebShare::Upload,
+            WebMode::Upload => WebShare::Upload { expires_at: None },
+            WebMode::UploadExpiring(duration) => WebShare::Upload {
+                expires_at: Some(Instant::now() + duration),
+            },
         }
     }
 }
@@ -288,11 +300,12 @@ pub(crate) fn index(state: &AppState) -> Response<BoxedBody> {
             pages.download_html.as_deref().unwrap_or(DOWNLOAD_HTML),
             "text/html; charset=utf-8",
         ),
-        WebShare::Upload => html_response(
+        WebShare::Upload { .. } if !state.web.share.upload_expired() => html_response(
             StatusCode::OK,
             pages.upload_html.as_deref().unwrap_or(UPLOAD_HTML),
             "text/html; charset=utf-8",
         ),
+        WebShare::Upload { .. } => error_403_page(pages),
         WebShare::Disabled => error_403_page(pages),
     }
 }

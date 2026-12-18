@@ -1,8 +1,6 @@
 use crate::frb_generated::StreamSink;
 use flutter_rust_bridge::frb;
 pub use localsend::http::dto_v2::RegisterDtoV2;
-use localsend::http::server::ServerConfigV2;
-pub use localsend::http::server::TlsConfig;
 use localsend::http::server::common::save::FileUploadTarget;
 use localsend::http::server::internal::{InternalConfig, InternalEvent};
 pub use localsend::http::server::v2::SessionEndReasonV2;
@@ -11,13 +9,15 @@ use localsend::http::server::web::{
     WebConfig, WebDownloadConfig, WebDownloadEvent, WebMode as CoreWebMode,
 };
 pub use localsend::http::server::web::{WebI18n, WebPages};
+use localsend::http::server::ServerConfigV2;
+pub use localsend::http::server::TlsConfig;
 use localsend::http::state::ClientInfo;
 use localsend::model::discovery::DeviceType;
 use localsend::model::discovery::ProtocolType;
 use localsend::model::transfer::{FileContent, FileDto};
 use std::collections::HashMap;
 use std::sync::Arc;
-use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, Mutex};
 
 /// Events emitted by the HTTP server that must be handled by the application.
 ///
@@ -314,7 +314,10 @@ pub async fn start_server(
             });
             (mode, Some(web_event_rx))
         }
-        WebMode::Upload => (CoreWebMode::Upload, None),
+        WebMode::Upload => (
+            CoreWebMode::UploadExpiring(std::time::Duration::from_secs(15 * 60)),
+            None,
+        ),
     };
     let web_config = WebConfig {
         mode: web_mode,
