@@ -273,6 +273,7 @@ class BeamFileIndex {
 
   List<BeamIndexedFile> get favorites => _favoriteKeys.map((key) => _entries[key]).nonNulls.toList();
   List<BeamIndexedFile> get recents => _recentKeys.map((key) => _entries[key]).nonNulls.toList();
+  List<BeamIndexedFile> get indexedFiles => List.unmodifiable(_entries.values.where((file) => !file.entry.isDirectory));
 
   bool isFavorite(BeamIndexedFile file) => _favoriteKeys.contains(file._key);
 

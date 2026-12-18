@@ -262,6 +262,18 @@ class Translations$beam$en {
   /// en: '{count} files have unknown sizes'
   String unknownFileSizes({required Object count}) => '${count} files have unknown sizes';
 
+  /// en: 'Find duplicates'
+  String get findDuplicates => 'Find duplicates';
+
+  /// en: 'No duplicate files found'
+  String get noDuplicates => 'No duplicate files found';
+
+  /// en: '{count} matching files'
+  String duplicateGroup({required Object count}) => '${count} matching files';
+
+  /// en: '{count} files could not be checked'
+  String unreadableFiles({required Object count}) => '${count} files could not be checked';
+
   /// en: 'Refresh search'
   String get refreshSearch => 'Refresh search';
 
