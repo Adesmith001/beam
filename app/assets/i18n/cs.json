@@ -1,5 +1,5 @@
 {
-  "appName": "LocalSend",
+  "appName": "Beam",
   "general": {
     "accept": "Přijmout",
     "accepted": "Přijato",
@@ -111,7 +111,7 @@
       "minimizeToTray": "Při ukončení minimalizovat do lišty",
       "launchAtStartup": "Automatické spuštění po přihlášení",
       "launchMinimized": "Automatické spuštění: skrytý start",
-      "showInContextMenu": "Zobrazit LocalSend v kontextové nabídce",
+      "showInContextMenu": "Zobrazit Beam v kontextové nabídce",
       "softwareRendering": "Softwarové vykreslování",
       "softwareRenderingDescription": "Použijte, pokud okno zůstává prázdné, má grafické chyby nebo se při spuštění zavře. Projeví se po restartu.",
       "animations": "Animace"
@@ -156,7 +156,7 @@
     },
     "other": {
       "title": "Ostatní",
-      "support": "Podpora LocalSend",
+      "support": "Podpora Beam",
       "donate": "Darovat",
       "privacyPolicy": "Zásady ochrany osobních údajů",
       "termsOfUse": "Podmínky použití"
@@ -184,7 +184,7 @@
   },
   "networkInterfacesPage": {
     "title": "Síťová rozhraní",
-    "info": "Ve výchozím nastavení používá LocalSend všechna dostupná síťová rozhraní. Zde můžete vyloučit nežádoucí sítě. Chcete-li použít změny, musíte restartovat server.",
+    "info": "Ve výchozím nastavení používá Beam všechna dostupná síťová rozhraní. Zde můžete vyloučit nežádoucí sítě. Chcete-li použít změny, musíte restartovat server.",
     "preview": "Náhled",
     "whitelist": "Seznam povolených",
     "blacklist": "Seznam zakázaných"
@@ -256,7 +256,7 @@
   "receiveOptionsPage": {
     "title": "Možnosti",
     "destination": "@:settingsTab.receive.destination",
-    "appDirectory": "(LocalSend folder)",
+    "appDirectory": "(Beam folder)",
     "saveToGallery": "@:settingsTab.receive.saveToGallery",
     "saveToGalleryOff": "Automaticky vypnuto, protože existují adresáře."
   },
@@ -308,16 +308,16 @@
     "autoAccept": "Automaticky přijímat žádosti",
     "requirePin": "Vyžadovat PIN",
     "pinHint": "PIN je \"{pin}\"",
-    "encryptionHint": "LocalSend používá self-signed certifikát. Musíte ho přijmout ve vašem prohlížeči.",
+    "encryptionHint": "Beam používá self-signed certifikát. Musíte ho přijmout ve vašem prohlížeči.",
     "pendingRequests": "Čekající žádosti: {n}"
   },
   "webReceivePage": {
     "title": "Přijmout přes odkaz"
   },
   "aboutPage": {
-    "title": "O aplikaci LocalSend",
+    "title": "O aplikaci Beam",
     "description": [
-      "LocalSend je bezplatná aplikace s otevřeným zdrojovým kódem, která vám umožňuje bezpečně sdílet soubory a zprávy s okolními zařízeními přes vaši místní síť, aniž byste potřebovali připojení k internetu.",
+      "Beam je bezplatná aplikace s otevřeným zdrojovým kódem, která vám umožňuje bezpečně sdílet soubory a zprávy s okolními zařízeními přes vaši místní síť, aniž byste potřebovali připojení k internetu.",
       "Tato aplikace je dostupná pro Android, iOS, macOS, Windows a Linux. Všechny možnosti stahování najdete na oficiální domovské stránce."
     ],
     "author": "Autor",
@@ -327,7 +327,7 @@
   },
   "donationPage": {
     "title": "Darovat",
-    "info": "LocalSend je zdarma, open source a bez reklam. Pokud se vám aplikace líbí, můžete její vývoj podpořit darem.",
+    "info": "Beam je zdarma, open source a bez reklam. Pokud se vám aplikace líbí, můžete její vývoj podpořit darem.",
     "donate": "Darovat {amount}",
     "thanks": "Děkuji mnohokrát!",
     "restore": "Obnovit"
@@ -416,7 +416,7 @@
     },
     "localNetworkUnauthorized": {
       "title": "@:dialogs.noPermission.title",
-      "description": "LocalSend nemůže najít jiná zařízení, aniž by měl oprávnění skenovat místní síť. Udělte prosím toto oprávnění v nastavení.",
+      "description": "Beam nemůže najít jiná zařízení, aniž by měl oprávnění skenovat místní síť. Udělte prosím toto oprávnění v nastavení.",
       "gotoSettings": "Nastavení"
     },
     "messageInput": {
@@ -463,7 +463,7 @@
       "title": "Režimy odesílání",
       "single": "Odešle soubory jednomu příjemci. Po dokončení přenosu souboru bude výběr vymazán.",
       "multiple": "Odešle soubory více příjemcům. Výběr nebude vymazán.",
-      "link": "Příjemci, kteří nemají nainstalovaný LocalSend, si mohou vybrané soubory stáhnout otevřením odkazu ve svém prohlížeči."
+      "link": "Příjemci, kteří nemají nainstalovaný Beam, si mohou vybrané soubory stáhnout otevřením odkazu ve svém prohlížeči."
     },
     "zoom": {
       "title": "URL"
@@ -476,7 +476,7 @@
   "tray": {
     "@info": "Apple Guidelines are very strict about the 'close' wording.",
     "open": "@:general.open",
-    "close": "Ukončit LocalSend",
+    "close": "Ukončit Beam",
     "closeWindows": "Konec"
   },
   "web": {

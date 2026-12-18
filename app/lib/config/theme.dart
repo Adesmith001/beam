@@ -8,14 +8,19 @@ import 'package:localsend_app/util/ui/dynamic_colors.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:yaru/yaru.dart' as yaru;
 
-final _borderRadius = BorderRadius.circular(5);
+final _borderRadius = BorderRadius.circular(14);
+
+const beamIndigo = Color(0xFF3738A7);
+const beamBlue = Color(0xFF455BEF);
+const beamCyan = Color(0xFF26C9DC);
+const beamNavy = Color(0xFF131937);
 
 ThemeData getTheme(ColorMode colorMode, Color customColor, Brightness brightness, DynamicColors? dynamicColors, {required bool isTv}) {
-  final theme = colorMode == ColorMode.yaru ? _getYaruTheme(brightness) : _getLocalSendTheme(colorMode, customColor, brightness, dynamicColors);
+  final theme = colorMode == ColorMode.yaru ? _getYaruTheme(brightness) : _getBeamTheme(colorMode, customColor, brightness, dynamicColors);
   return isTv ? _withFocusRing(theme) : theme;
 }
 
-ThemeData _getLocalSendTheme(ColorMode colorMode, Color customColor, Brightness brightness, DynamicColors? dynamicColors) {
+ThemeData _getBeamTheme(ColorMode colorMode, Color customColor, Brightness brightness, DynamicColors? dynamicColors) {
   final colorScheme = _determineColorScheme(colorMode, customColor, brightness, dynamicColors);
 
   final lightInputBorder = OutlineInputBorder(
@@ -52,6 +57,12 @@ ThemeData _getLocalSendTheme(ColorMode colorMode, Color customColor, Brightness 
 
   return ThemeData(
     colorScheme: colorScheme,
+    scaffoldBackgroundColor: colorScheme.brightness == Brightness.light ? const Color(0xFFF5F7FF) : const Color(0xFF10162F),
+    appBarTheme: AppBarTheme(backgroundColor: colorScheme.brightness == Brightness.light ? const Color(0xFFF5F7FF) : const Color(0xFF10162F)),
+    cardTheme: CardThemeData(
+      color: colorScheme.brightness == Brightness.light ? Colors.white : const Color(0xFF1C2547),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+    ),
     useMaterial3: true,
     // same density on all platforms so desktop matches mobile (defaults to compact on desktop)
     visualDensity: VisualDensity.standard,
@@ -168,8 +179,12 @@ ThemeData _withFocusRing(ThemeData theme) {
 
 ColorScheme _determineColorScheme(ColorMode mode, Color customColor, Brightness brightness, DynamicColors? dynamicColors) {
   final defaultColorScheme = ColorScheme.fromSeed(
-    seedColor: Colors.teal,
+    seedColor: beamBlue,
     brightness: brightness,
+  ).copyWith(
+    primary: brightness == Brightness.light ? beamIndigo : const Color(0xFF9DAAFF),
+    secondary: brightness == Brightness.light ? beamBlue : beamCyan,
+    surface: brightness == Brightness.light ? const Color(0xFFF5F7FF) : const Color(0xFF10162F),
   );
 
   final colorScheme = switch (mode) {

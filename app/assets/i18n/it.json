@@ -1,5 +1,5 @@
 {
-  "appName": "LocalSend",
+  "appName": "Beam",
   "general": {
     "accept": "Accetta",
     "accepted": "Accettato",
@@ -111,7 +111,7 @@
       "minimizeToTray": "Riduci a icona anziché chiudere",
       "launchAtStartup": "Avvio automatico all'accesso",
       "launchMinimized": "Avvio automatico: ridotto a icona",
-      "showInContextMenu": "Mostra LocalSend nel menù contestuale",
+      "showInContextMenu": "Mostra Beam nel menù contestuale",
       "softwareRendering": "Rendering software",
       "softwareRenderingDescription": "Usalo se la finestra resta vuota, presenta difetti grafici o si chiude all'avvio. Ha effetto dopo il riavvio.",
       "animations": "Animazioni"
@@ -156,7 +156,7 @@
     },
     "other": {
       "title": "Altro",
-      "support": "Supporta LocalSend",
+      "support": "Supporta Beam",
       "donate": "Dona",
       "privacyPolicy": "Informativa sulla privacy",
       "termsOfUse": "Termini di utilizzo"
@@ -184,7 +184,7 @@
   },
   "networkInterfacesPage": {
     "title": "Interfacce di rete",
-    "info": "Per impostazione predefinita, LocalSend utilizza tutte le interfacce di rete disponibili. È possibile escludere le reti indesiderate. È necessario riavviare il server per applicare le modifiche.",
+    "info": "Per impostazione predefinita, Beam utilizza tutte le interfacce di rete disponibili. È possibile escludere le reti indesiderate. È necessario riavviare il server per applicare le modifiche.",
     "preview": "Anteprima",
     "whitelist": "Whitelist",
     "blacklist": "Blacklist"
@@ -256,7 +256,7 @@
   "receiveOptionsPage": {
     "title": "Opzioni",
     "destination": "@:settingsTab.receive.destination",
-    "appDirectory": "(cartella LocalSend)",
+    "appDirectory": "(cartella Beam)",
     "saveToGallery": "@:settingsTab.receive.saveToGallery",
     "saveToGalleryOff": "Disattivato automaticamente in presenza di cartelle."
   },
@@ -308,16 +308,16 @@
     "autoAccept": "Accetta automaticamente le richieste",
     "requirePin": "Richiedi PIN",
     "pinHint": "Il PIN è \"{pin}\"",
-    "encryptionHint": "LocalSend utilizza un certificato autofirmato. Devi accettarlo nel browser.",
+    "encryptionHint": "Beam utilizza un certificato autofirmato. Devi accettarlo nel browser.",
     "pendingRequests": "Richieste in sospeso: {n}"
   },
   "webReceivePage": {
     "title": "Ricevi tramite link"
   },
   "aboutPage": {
-    "title": "Informazioni su LocalSend",
+    "title": "Informazioni su Beam",
     "description": [
-      "LocalSend è un'app gratuita e open-source che consente di condividere file e messaggi in modo sicuro con dispositivi vicini sulla tua rete locale, senza bisogno di una connessione internet.",
+      "Beam è un'app gratuita e open-source che consente di condividere file e messaggi in modo sicuro con dispositivi vicini sulla tua rete locale, senza bisogno di una connessione internet.",
       "Quest'app è disponibile su Android, iOS, macOS, Windows e Linux. Puoi trovare tutte le opzioni di download sulla homepage ufficiale."
     ],
     "author": "Autore",
@@ -327,7 +327,7 @@
   },
   "donationPage": {
     "title": "Dona",
-    "info": "LocalSend è gratuito, open-source e privo di pubblicità. Se ti piace l'applicazione, puoi supportarne lo sviluppo con una donazione.",
+    "info": "Beam è gratuito, open-source e privo di pubblicità. Se ti piace l'applicazione, puoi supportarne lo sviluppo con una donazione.",
     "donate": "Dona {amount}",
     "thanks": "Grazie per il tuo supporto!",
     "restore": "Ripristina acquisti"
@@ -416,7 +416,7 @@
     },
     "localNetworkUnauthorized": {
       "title": "@:dialogs.noPermission.title",
-      "description": "LocalSend non può trovare altri dispositivi senza il permesso per la scansione della rete locale. Puoi concedere questo permesso nelle impostazioni.",
+      "description": "Beam non può trovare altri dispositivi senza il permesso per la scansione della rete locale. Puoi concedere questo permesso nelle impostazioni.",
       "gotoSettings": "Impostazioni"
     },
     "messageInput": {
@@ -463,7 +463,7 @@
       "title": "Modalità di invio",
       "single": "Invia file a un destinatario. Gli elementi saranno deselezionati dopo il trasferimento dei file.",
       "multiple": "Invia file a più destinatari. Gli elementi non saranno deselezionati dopo il trasferimento dei file.",
-      "link": "I destinatari che non hanno installato LocalSend possono scaricare i file selezionati aprendo il link nel loro browser."
+      "link": "I destinatari che non hanno installato Beam possono scaricare i file selezionati aprendo il link nel loro browser."
     },
     "zoom": {
       "title": "URL"
@@ -476,7 +476,7 @@
   "tray": {
     "@info": "Le linee guida Apple sono molto rigide riguardo alla dicitura \"chiudi\".",
     "open": "@:general.open",
-    "close": "Esci da LocalSend",
+    "close": "Esci da Beam",
     "closeWindows": "Uscita"
   },
   "web": {

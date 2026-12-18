@@ -32,7 +32,7 @@ class DonationPage extends StatelessWidget {
                   const SizedBox(height: 50),
                   Center(
                     child: Text(
-                      t.donationPage.info,
+                      'Donations in this build support LocalSend, the open-source project Beam is built on.',
                       textAlign: TextAlign.center,
                     ),
                   ),

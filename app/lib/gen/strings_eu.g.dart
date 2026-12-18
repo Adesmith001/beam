@@ -40,7 +40,7 @@ class TranslationsEu extends Translations with BaseTranslations<AppLocale, Trans
 
   // Translations
   @override
-  String get appName => 'LocalSend';
+  String get appName => 'Beam';
   @override
   late final _Translations$general$eu general = _Translations$general$eu._(_root);
   @override
@@ -289,7 +289,7 @@ class _Translations$networkInterfacesPage$eu extends Translations$networkInterfa
   String get title => 'Sare interfazeak';
   @override
   String get info =>
-      'Lehenespenez, LocalSend-ek eskuragarri dauden sare-interfaze guztiak erabiltzen ditu. Nahi ez dituzun sareak hemen baztertu ditzakezu. Zerbitzaria berrabiarazi behar duzu aldaketak aplikatzeko.';
+      'Lehenespenez, Beam-ek eskuragarri dauden sare-interfaze guztiak erabiltzen ditu. Nahi ez dituzun sareak hemen baztertu ditzakezu. Zerbitzaria berrabiarazi behar duzu aldaketak aplikatzeko.';
   @override
   String get preview => 'Aurrebista';
   @override
@@ -495,7 +495,7 @@ class _Translations$webSharePage$eu extends Translations$webSharePage$en {
   @override
   String pinHint({required Object pin}) => 'PINa "${pin}" da';
   @override
-  String get encryptionHint => 'LocalSend-ek autosinatutako zertifikatuak erabiltzen ditu. Nabigatzailean onartu behar duzu';
+  String get encryptionHint => 'Beam-ek autosinatutako zertifikatuak erabiltzen ditu. Nabigatzailean onartu behar duzu';
   @override
   String pendingRequests({required Object n}) => 'Eskerak: ${n}';
 }
@@ -519,10 +519,10 @@ class _Translations$aboutPage$eu extends Translations$aboutPage$en {
 
   // Translations
   @override
-  String get title => 'LocalSend buruz';
+  String get title => 'Beam buruz';
   @override
   List<String> get description => [
-    'LocalSend doako eta kode irekiko aplikazio bat da, gertuko gailuekin fitxategiak eta mezuak modu seguruan partekatzeko aukera ematen dizuna zure sare lokalaren bidez, interneteko konexiorik behar izan gabe.',
+    'Beam doako eta kode irekiko aplikazio bat da, gertuko gailuekin fitxategiak eta mezuak modu seguruan partekatzeko aukera ematen dizuna zure sare lokalaren bidez, interneteko konexiorik behar izan gabe.',
     'Aplikazio hau Android, iOS, macOS, Windows eta Linux sistemetan dago eskuragarri. Deskarga-aukera guztiak webgune ofizialean aurki ditzakezu.',
   ];
   @override
@@ -545,8 +545,7 @@ class _Translations$donationPage$eu extends Translations$donationPage$en {
   @override
   String get title => 'Egin dohaintza';
   @override
-  String get info =>
-      'LocalSend doakoa da, kode irekikoa eta iragarkirik gabea. Aplikazioa gustuko baduzu, garapena dohaintza batekin lagun dezakezu.';
+  String get info => 'Beam doakoa da, kode irekikoa eta iragarkirik gabea. Aplikazioa gustuko baduzu, garapena dohaintza batekin lagun dezakezu.';
   @override
   String donate({required Object amount}) => 'Eman ${amount}';
   @override
@@ -662,7 +661,7 @@ class _Translations$tray$eu extends Translations$tray$en {
   @override
   String get open => _root.general.open;
   @override
-  String get close => 'Itxi LocalSend';
+  String get close => 'Itxi Beam';
   @override
   String get closeWindows => 'Irten';
 }
@@ -877,7 +876,7 @@ class _Translations$settingsTab$general$eu extends Translations$settingsTab$gene
   @override
   String get launchMinimized => 'Hasieratze automatikoa: hasi txikituta';
   @override
-  String get showInContextMenu => 'Erakutsi LocalSend testuinguru menuan';
+  String get showInContextMenu => 'Erakutsi Beam testuinguru menuan';
   @override
   String get softwareRendering => 'Software bidezko errendatzea';
   @override
@@ -984,7 +983,7 @@ class _Translations$settingsTab$other$eu extends Translations$settingsTab$other$
   @override
   String get title => 'Besteak';
   @override
-  String get support => 'LocalSend Lagundu';
+  String get support => 'Beam Lagundu';
   @override
   String get donate => 'Dohaintza egin';
   @override
@@ -1371,7 +1370,7 @@ class _Translations$dialogs$localNetworkUnauthorized$eu extends Translations$dia
   String get title => _root.dialogs.noPermission.title;
   @override
   String get description =>
-      'Sare lokala eskaneatzeko baimenik gabe, LocalSend-ek ezin ditu inguruko gailuak aurkitu. Mesedez, onartu baimen hau ezarpenetan.';
+      'Sare lokala eskaneatzeko baimenik gabe, Beam-ek ezin ditu inguruko gailuak aurkitu. Mesedez, onartu baimen hau ezarpenetan.';
   @override
   String get gotoSettings => 'Ezarpenak';
 }
@@ -1514,7 +1513,7 @@ class _Translations$dialogs$sendModeHelp$eu extends Translations$dialogs$sendMod
   @override
   String get multiple => 'Bidali fitxategiak hartzaile anitzeri. Aukeraketa ez da garbituko.';
   @override
-  String get link => 'LocalSend instalatuta ez duten hartzaileak fitxategiak eskuratu ahali zango dituzte lotura nabigatzailean zabalduz.';
+  String get link => 'Beam instalatuta ez duten hartzaileak fitxategiak eskuratu ahali zango dituzte lotura nabigatzailean zabalduz.';
 }
 
 // Path: dialogs.zoom
