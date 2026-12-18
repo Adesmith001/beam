@@ -6,6 +6,7 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/beam_file_index.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/beam_file_browser_page.dart';
+import 'package:localsend_isolates/util/file_size_helper.dart';
 
 enum _SearchScope { all, favorites, recents }
 
@@ -176,6 +177,33 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
     }
   }
 
+  Future<void> _showStorage() async {
+    final stats = _index.stats;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              title: Text(t.beam.storageSummary),
+              subtitle: Text(t.beam.indexedFiles(count: stats.fileCount)),
+            ),
+            for (final category in BeamFileCategory.values)
+              if (stats.bytesByCategory[category] case final bytes?)
+                ListTile(
+                  title: Text(_categoryLabel(category)),
+                  subtitle: LinearProgressIndicator(value: stats.knownBytes == 0 ? 0 : bytes / stats.knownBytes),
+                  trailing: Text(bytes.asReadableFileSize),
+                ),
+            if (stats.unknownSizeCount > 0) ListTile(title: Text(t.beam.unknownFileSizes(count: stats.unknownSizeCount))),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final results = _index.search(
@@ -193,6 +221,7 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
       appBar: AppBar(
         title: Text(t.beam.searchFiles),
         actions: [
+          IconButton(tooltip: t.beam.storageSummary, onPressed: _showStorage, icon: const Icon(Icons.pie_chart_outline)),
           PopupMenuButton<_SearchAction>(
             enabled: !_busy,
             itemBuilder: (_) => [

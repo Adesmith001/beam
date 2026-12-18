@@ -26,6 +26,31 @@ void main() {
     expect(index.search('trip', limit: 1), hasLength(1));
   });
 
+  test('storage summary counts current authorized files and unknown sizes', () async {
+    final index = BeamFileIndex();
+    final source = _Source({
+      null: [
+        const BeamFileEntry(id: 'folder', name: 'Folder', isDirectory: true),
+        const BeamFileEntry(id: 'photo', name: 'Photo.jpg', isDirectory: false, size: 4),
+        const BeamFileEntry(id: 'report', name: 'Report.pdf', isDirectory: false, size: 6),
+        const BeamFileEntry(id: 'unknown', name: 'Unknown.bin', isDirectory: false),
+      ],
+      'folder': const [],
+    });
+    await index.refresh([_config('files', source)]).drain<void>();
+    final stats = index.stats;
+    expect(stats.fileCount, 3);
+    expect(stats.knownBytes, 10);
+    expect(stats.unknownSizeCount, 1);
+    expect(stats.bytesByCategory[BeamFileCategory.photos], 4);
+    expect(stats.bytesByCategory[BeamFileCategory.documents], 6);
+
+    source.entries[null] = [const BeamFileEntry(id: 'photo', name: 'Photo.jpg', isDirectory: false, size: 4)];
+    await index.refresh([_config('files', source)]).drain<void>();
+    expect(index.stats.fileCount, 1);
+    expect(index.stats.knownBytes, 4);
+  });
+
   test('reports progress and caps indexing even when folders form a cycle', () async {
     final index = BeamFileIndex(maxEntries: 2);
     const folder = BeamFileEntry(id: 'folder', name: 'Photos', isDirectory: true);

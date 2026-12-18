@@ -100,6 +100,20 @@ class BeamFileIndexProgress {
   });
 }
 
+class BeamFileIndexStats {
+  final int fileCount;
+  final int knownBytes;
+  final int unknownSizeCount;
+  final Map<BeamFileCategory, int> bytesByCategory;
+
+  const BeamFileIndexStats({
+    required this.fileCount,
+    required this.knownBytes,
+    required this.unknownSizeCount,
+    required this.bytesByCategory,
+  });
+}
+
 typedef _PendingFolder = ({BeamFileIndexSource config, BeamIndexedFile? file});
 
 class BeamFileIndex {
@@ -114,6 +128,31 @@ class BeamFileIndex {
   Future<void> _historyWrites = Future.value();
 
   BeamFileIndex({this.historyFile, this.maxEntries = 100000}) : assert(maxEntries > 0);
+
+  /// Summarizes metadata from the current authorized listing only.
+  BeamFileIndexStats get stats {
+    var fileCount = 0;
+    var knownBytes = 0;
+    var unknownSizeCount = 0;
+    final bytesByCategory = <BeamFileCategory, int>{};
+    for (final file in _entries.values) {
+      if (file.entry.isDirectory) continue;
+      fileCount++;
+      final size = file.entry.size;
+      if (size == null || size < 0) {
+        unknownSizeCount++;
+      } else {
+        knownBytes += size;
+        bytesByCategory.update(file.category, (previous) => previous + size, ifAbsent: () => size);
+      }
+    }
+    return BeamFileIndexStats(
+      fileCount: fileCount,
+      knownBytes: knownBytes,
+      unknownSizeCount: unknownSizeCount,
+      bytesByCategory: Map.unmodifiable(bytesByCategory),
+    );
+  }
 
   /// Drops previously observed metadata immediately and scans the current sources.
   /// A newer refresh supersedes any unfinished scan.

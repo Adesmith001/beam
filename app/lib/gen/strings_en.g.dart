@@ -253,6 +253,15 @@ class Translations$beam$en {
   /// en: 'Search is limited to the files indexed so far.'
   String get indexLimit => 'Search is limited to the files indexed so far.';
 
+  /// en: 'Indexed storage'
+  String get storageSummary => 'Indexed storage';
+
+  /// en: '{count} indexed files'
+  String indexedFiles({required Object count}) => '${count} indexed files';
+
+  /// en: '{count} files have unknown sizes'
+  String unknownFileSizes({required Object count}) => '${count} files have unknown sizes';
+
   /// en: 'Refresh search'
   String get refreshSearch => 'Refresh search';
 
