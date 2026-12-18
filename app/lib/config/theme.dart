@@ -178,14 +178,15 @@ ThemeData _withFocusRing(ThemeData theme) {
 }
 
 ColorScheme _determineColorScheme(ColorMode mode, Color customColor, Brightness brightness, DynamicColors? dynamicColors) {
-  final defaultColorScheme = ColorScheme.fromSeed(
-    seedColor: beamBlue,
-    brightness: brightness,
-  ).copyWith(
-    primary: brightness == Brightness.light ? beamIndigo : const Color(0xFF9DAAFF),
-    secondary: brightness == Brightness.light ? beamBlue : beamCyan,
-    surface: brightness == Brightness.light ? const Color(0xFFF5F7FF) : const Color(0xFF10162F),
-  );
+  final defaultColorScheme =
+      ColorScheme.fromSeed(
+        seedColor: beamBlue,
+        brightness: brightness,
+      ).copyWith(
+        primary: brightness == Brightness.light ? beamIndigo : const Color(0xFF9DAAFF),
+        secondary: brightness == Brightness.light ? beamBlue : beamCyan,
+        surface: brightness == Brightness.light ? const Color(0xFFF5F7FF) : const Color(0xFF10162F),
+      );
 
   final colorScheme = switch (mode) {
     ColorMode.system => brightness == Brightness.light ? dynamicColors?.light : dynamicColors?.dark,
