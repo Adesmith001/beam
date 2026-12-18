@@ -301,6 +301,12 @@ class BeamFileIndex {
     await _saveHistory();
   }
 
+  Future<void> clearRecents() async {
+    await (_historyLoad ??= _readHistory());
+    _recentKeys.clear();
+    await _saveHistory();
+  }
+
   Future<void> _readHistory() async {
     final file = historyFile;
     if (file == null) {

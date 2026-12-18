@@ -135,10 +135,19 @@ void main() {
     expect(restored.search('field', within: restored.recents).single.entry.id, 'note');
     expect(restored.search('field', within: restored.favorites), isEmpty);
 
+    await restored.clearRecents();
+    expect(restored.recents, isEmpty);
+    expect(restored.favorites.single.entry.id, 'report');
+    final cleared = BeamFileIndex(historyFile: historyFile);
+    await cleared.refresh(configs).drain<void>();
+    expect(cleared.recents, isEmpty);
+    expect(cleared.favorites.single.entry.id, 'report');
+
     source.entries[null] = [_file('note', 'Field Note.txt')];
     await restored.refresh(configs).drain<void>();
     expect(restored.favorites, isEmpty);
-    expect(restored.recents.single.entry.id, 'note');
+    expect(restored.recents, isEmpty);
+    expect(restored.favorites, isEmpty);
   });
 
   test('a refresh supersedes a pending listing from an older source set', () async {

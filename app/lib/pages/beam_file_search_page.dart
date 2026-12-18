@@ -11,7 +11,7 @@ import 'package:localsend_isolates/util/file_size_helper.dart';
 
 enum _SearchScope { all, favorites, recents }
 
-enum _SearchAction { refresh, clear }
+enum _SearchAction { refresh, clear, clearRecents }
 
 class BeamFileSearchPage extends StatefulWidget {
   final List<BeamFileIndexSource> sources;
@@ -307,6 +307,7 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
             itemBuilder: (_) => [
               PopupMenuItem(value: _SearchAction.refresh, child: Text(t.beam.refreshSearch)),
               PopupMenuItem(value: _SearchAction.clear, child: Text(t.beam.clearCachedSearch)),
+              PopupMenuItem(value: _SearchAction.clearRecents, child: Text(t.beam.clearRecentFiles)),
             ],
             onSelected: (action) async {
               switch (action) {
@@ -314,6 +315,9 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
                   await _refresh();
                 case _SearchAction.clear:
                   await _clear();
+                case _SearchAction.clearRecents:
+                  await _index.clearRecents();
+                  if (mounted) setState(() {});
               }
             },
           ),

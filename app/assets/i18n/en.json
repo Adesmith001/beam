@@ -68,6 +68,7 @@
     "autoAcceptFromDeviceHint": "Only encrypted transfers from this saved device qualify. You can turn this off at any time.",
     "refreshSearch": "Refresh search",
     "clearCachedSearch": "Clear search cache",
+    "clearRecentFiles": "Clear recent files",
     "addToFavorites": "Add to favorites",
     "removeFromFavorites": "Remove from favorites",
     "layoutList": "List view",

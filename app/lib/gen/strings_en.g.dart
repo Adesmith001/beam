@@ -286,6 +286,9 @@ class Translations$beam$en {
   /// en: 'Clear search cache'
   String get clearCachedSearch => 'Clear search cache';
 
+  /// en: 'Clear recent files'
+  String get clearRecentFiles => 'Clear recent files';
+
   /// en: 'Add to favorites'
   String get addToFavorites => 'Add to favorites';
 
