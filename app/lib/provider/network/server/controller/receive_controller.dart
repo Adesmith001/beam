@@ -134,18 +134,22 @@ class ReceiveController {
           statuses: {for (final file in files.values) file.id: FileStatus.queue},
         );
 
-    bool quickSave = settings.quickSave && server.getState().session?.isMessageRequest != true;
-    final quickSaveFromFavorites = settings.quickSaveFromFavorites && server.getState().session?.isMessageRequest != true;
-    if (quickSaveFromFavorites && senderFavorite != null) {
-      quickSave = true;
-    }
-    if (server.getState().webUpload && settings.receiveViaLinkAutoAccept && server.getState().session?.isMessageRequest != true) {
-      // The upload page (receive via link) is being served and requests should be accepted automatically.
-      quickSave = true;
+    bool isAutoAcceptAuthorized() {
+      final state = server.getStateOrNull();
+      if (state == null || state.session?.sessionId != sessionId || state.session?.isMessageRequest == true) return false;
+      final currentSettings = server.ref.read(settingsProvider);
+      if (currentSettings.quickSave || (state.webUpload && currentSettings.receiveViaLinkAutoAccept)) return true;
+      return currentSettings.quickSaveFromFavorites &&
+          findVerifiedFavorite(
+                server.ref.read(favoritesProvider),
+                serverHttps: state.https,
+                senderFingerprint: senderFingerprint,
+              ) !=
+              null;
     }
 
     final allFiles = {for (final file in files.values) file.id: file.fileName};
-    if (quickSave && await _checkReceiveStorage(sessionId, allFiles)) {
+    if (isAutoAcceptAuthorized() && await _checkReceiveStorage(sessionId, allFiles) && isAutoAcceptAuthorized()) {
       // Push before accepting: the permission request in [acceptFileRequest] may block for a while.
       // ignore: use_build_context_synchronously, unawaited_futures
       Routerino.context.pushImmediately(
@@ -157,7 +161,7 @@ class ReceiveController {
       );
 
       // accept all files
-      await acceptFileRequest(allFiles);
+      await acceptFileRequest(allFiles, stillAuthorized: isAutoAcceptAuthorized);
       return;
     }
     if (server.getStateOrNull()?.session?.sessionId != sessionId) {
@@ -537,9 +541,14 @@ class ReceiveController {
   }
 
   /// Accepts the file request with the given [fileNameMap] (file id -> desired file name).
-  Future<void> acceptFileRequest(Map<String, String> fileNameMap) async {
+  Future<void> acceptFileRequest(Map<String, String> fileNameMap, {bool Function()? stillAuthorized}) async {
     final session = server.getStateOrNull()?.session;
     if (session == null || session.status != SessionStatus.waiting) {
+      return;
+    }
+    if (stillAuthorized?.call() == false) {
+      server.ref.redux(parentIsolateProvider).dispatch(IsolateHttpServerPrepareUploadDecisionAction(config: null));
+      closeSession();
       return;
     }
 
@@ -626,6 +635,11 @@ class ReceiveController {
     //   from the background,
     // - the service may ask for the notification permission, which Android cancels when it overlaps
     //   with the storage permission requests above.
+    if (stillAuthorized?.call() == false) {
+      server.ref.redux(parentIsolateProvider).dispatch(IsolateHttpServerPrepareUploadDecisionAction(config: null));
+      closeSession();
+      return;
+    }
     TransferNotification.start(sessionId: session.sessionId, receiving: true);
 
     // From here on, the server isolate receives all accepted files on its own
