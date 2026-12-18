@@ -319,7 +319,7 @@ class _CircularPopupButton<T> extends StatelessWidget {
           type: MaterialType.transparency,
           child: DividerTheme(
             data: DividerThemeData(
-              color: Theme.of(context).brightness == Brightness.light ? Colors.teal.shade100 : Colors.grey.shade700,
+              color: Theme.of(context).colorScheme.secondaryContainer,
             ),
             child: PopupMenuButton(
               offset: const Offset(0, 40),

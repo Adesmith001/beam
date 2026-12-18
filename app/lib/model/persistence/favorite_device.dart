@@ -18,6 +18,9 @@ class FavoriteDevice with FavoriteDeviceMappable {
   /// should be updated when the original device alias changes.
   final bool customAlias;
 
+  /// Explicit permission for this device to send files without a prompt.
+  final bool autoAccept;
+
   const FavoriteDevice({
     required this.id,
     required this.fingerprint,
@@ -25,6 +28,7 @@ class FavoriteDevice with FavoriteDeviceMappable {
     required this.port,
     required this.alias,
     this.customAlias = false,
+    this.autoAccept = false,
   });
 
   factory FavoriteDevice.fromValues({

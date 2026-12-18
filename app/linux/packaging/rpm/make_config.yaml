@@ -1,7 +1,7 @@
-display_name: LocalSend
+display_name: Beam
 packager: Tienisto
 packagerEmail: dev.tien.donam@gmail.com
-url: https://localsend.org
+url: https://github.com/Adesmith001/beam
 buildArch: x86_64
 license: MIT
 
@@ -19,7 +19,7 @@ keywords:
   - Files
 
 generic_name: An open source cross-platform alternative to AirDrop
-summary: Share files easily with LocalSend
+summary: Share files easily with Beam
 group: Applications/Utilities
 
 categories:

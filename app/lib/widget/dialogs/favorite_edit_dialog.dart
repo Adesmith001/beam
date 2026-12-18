@@ -33,6 +33,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
   final _portController = TextEditingController();
   final _aliasController = TextEditingController();
   bool _fetching = false;
+  bool _autoAccept = false;
   String? _error;
   String? _portError;
 
@@ -42,6 +43,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
 
     _ipController.text = widget.prefilledDevice?.ip ?? widget.favorite?.ip ?? '';
     _aliasController.text = widget.prefilledDevice?.alias ?? widget.favorite?.alias ?? '';
+    _autoAccept = widget.favorite?.autoAccept ?? false;
 
     ensureRef((ref) {
       _portController.text =
@@ -92,6 +94,13 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
               decoration: InputDecoration(errorText: _portError),
               enabled: !_fetching,
               keyboardType: TextInputType.number,
+            ),
+            SwitchListTile.adaptive(
+              contentPadding: EdgeInsets.zero,
+              title: Text(t.beam.autoAcceptFromDevice),
+              subtitle: Text(t.beam.autoAcceptFromDeviceHint),
+              value: _autoAccept,
+              onChanged: _fetching ? null : (value) => setState(() => _autoAccept = value),
             ),
             if (widget.favorite != null) ...[
               const SizedBox(height: 16),
@@ -180,6 +189,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                               port: port,
                               alias: trimmedNewAlias,
                               customAlias: existingFavorite.customAlias || trimmedNewAlias != existingFavorite.alias,
+                              autoAccept: _autoAccept,
                             ),
                           ),
                         );
@@ -224,7 +234,7 @@ class _FavoriteEditDialogState extends State<FavoriteEditDialog> with Refena {
                                 ip: _ipController.text,
                                 port: port,
                                 alias: name.isEmpty ? response.body.alias : name,
-                              ),
+                              ).copyWith(autoAccept: _autoAccept),
                             ),
                           );
 

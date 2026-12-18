@@ -165,6 +165,19 @@ void main() {
     expect(find.text('Edit favorite'), findsOneWidget);
   });
 
+  testWidgets('automatic receive requires an explicit device opt-in', (tester) async {
+    await pumpEditor(tester);
+    await openEditor(tester);
+
+    expect(tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value, isFalse);
+    await tester.tap(find.byType(SwitchListTile));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t.general.confirm));
+    await tester.pumpAndSettle();
+
+    verify(persistence.setFavorites([_favorite.copyWith(autoAccept: true)])).called(1);
+  });
+
   group('adding a favorite', () {
     Future<void> addFavorite(WidgetTester tester, _Http http, {Device? prefilledDevice}) async {
       when(persistence.getFavorites()).thenReturn([]);

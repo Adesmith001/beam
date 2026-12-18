@@ -16,6 +16,7 @@ import 'package:localsend_app/provider/tv_provider.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/beam_glass_panel.dart';
+import 'package:localsend_app/widget/beam_logo.dart';
 import 'package:localsend_app/widget/responsive_builder.dart';
 import 'package:localsend_app/widget/tv_focus_ring.dart';
 import 'package:localsend_app/widget/tv_side_menu_focus.dart';
@@ -136,20 +137,24 @@ class _HomePageState extends State<HomePage> with Refena {
                       selectedIndex: selected,
                       onDestinationSelected: (index) => vm.changeTab(destinations[index]),
                       extended: sizingInformation.isDesktop,
-                      backgroundColor: Theme.of(context).cardColorWithElevation,
+                      backgroundColor: beamNavy,
+                      indicatorColor: beamBlue.withValues(alpha: 0.35),
+                      selectedIconTheme: const IconThemeData(color: beamCyan),
+                      unselectedIconTheme: const IconThemeData(color: Colors.white70),
+                      selectedLabelTextStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
+                      unselectedLabelTextStyle: const TextStyle(color: Colors.white70),
                       leading: sizingInformation.isDesktop
                           ? Column(
                               children: [
-                                const SizedBox(height: 20),
-                                Text(
-                                  isBeamMobile ? 'Beam' : t.appName,
-                                  style: const TextStyle(fontSize: 32, fontWeight: FontWeight.bold),
-                                  textAlign: TextAlign.center,
-                                ),
-                                const SizedBox(height: 20),
+                                const SizedBox(height: 12),
+                                const BeamLogo(withText: true, size: 76, textColor: Colors.white),
+                                const SizedBox(height: 8),
                               ],
                             )
-                          : null,
+                          : const Padding(
+                              padding: EdgeInsets.only(top: 12, bottom: 8),
+                              child: BeamLogo(withText: false, size: 64),
+                            ),
                       destinations: destinations.map((tab) {
                         return NavigationRailDestination(
                           // The initial tab, not the current one: the tab is only set after the first frame.

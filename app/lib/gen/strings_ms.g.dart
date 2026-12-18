@@ -40,7 +40,7 @@ class TranslationsMs extends Translations with BaseTranslations<AppLocale, Trans
 
   // Translations
   @override
-  String get appName => 'LocalSend';
+  String get appName => 'Beam';
   @override
   late final _Translations$general$ms general = _Translations$general$ms._(_root);
   @override
@@ -291,7 +291,7 @@ class _Translations$networkInterfacesPage$ms extends Translations$networkInterfa
   String get title => 'Antara Muka Rangkaian';
   @override
   String get info =>
-      'Secara lalai, LocalSend menggunakan semua antara muka rangkaian tersedia. Anda boleh memulaukan rangkaian yang tidak diingini. Anda perlu mula semula pelayan untuk mengenakan perubahan.';
+      'Secara lalai, Beam menggunakan semua antara muka rangkaian tersedia. Anda boleh memulaukan rangkaian yang tidak diingini. Anda perlu mula semula pelayan untuk mengenakan perubahan.';
   @override
   String get preview => 'Pratonton';
   @override
@@ -418,7 +418,7 @@ class _Translations$receiveOptionsPage$ms extends Translations$receiveOptionsPag
   @override
   String get destination => _root.settingsTab.receive.destination;
   @override
-  String get appDirectory => '(folder LocalSend)';
+  String get appDirectory => '(folder Beam)';
   @override
   String get saveToGallery => _root.settingsTab.receive.saveToGallery;
   @override
@@ -497,7 +497,7 @@ class _Translations$webSharePage$ms extends Translations$webSharePage$en {
   @override
   String pinHint({required Object pin}) => 'PIN ialah "${pin}"';
   @override
-  String get encryptionHint => 'LocalSend menggunakan sijil yang ditandatangani sendiri. Anda perlu menerimanya di pelayar anda.';
+  String get encryptionHint => 'Beam menggunakan sijil yang ditandatangani sendiri. Anda perlu menerimanya di pelayar anda.';
   @override
   String pendingRequests({required Object n}) => 'Permintaan yang masih belum selesai: ${n}';
 }
@@ -521,10 +521,10 @@ class _Translations$aboutPage$ms extends Translations$aboutPage$en {
 
   // Translations
   @override
-  String get title => 'Tentang LocalSend';
+  String get title => 'Tentang Beam';
   @override
   List<String> get description => [
-    'LocalSend adalah aplikasi percuma dan sumber terbuka yang membolehkan anda berkongsi fail dan mesej secara selamat dan terjamin dengan peranti berdekatan yang berada dalam rangkaian tempatan anda tanpa memerlukan sebarang sambungan internet.',
+    'Beam adalah aplikasi percuma dan sumber terbuka yang membolehkan anda berkongsi fail dan mesej secara selamat dan terjamin dengan peranti berdekatan yang berada dalam rangkaian tempatan anda tanpa memerlukan sebarang sambungan internet.',
     'Aplikasi ini tersedia di Android, iOS, macOS, Windows dan Linux. Anda boleh mencari semua pilihan untuk memuat turun di laman web rasmi.',
   ];
   @override
@@ -548,7 +548,7 @@ class _Translations$donationPage$ms extends Translations$donationPage$en {
   String get title => 'Derma';
   @override
   String get info =>
-      'LocalSend adalah percuma, sumber terbuka dan tanpa iklan. Jika anda menyukai aplikasi ini, anda boleh menyokong pembangunannya dengan derma.';
+      'Beam adalah percuma, sumber terbuka dan tanpa iklan. Jika anda menyukai aplikasi ini, anda boleh menyokong pembangunannya dengan derma.';
   @override
   String donate({required Object amount}) => 'Derma ${amount}';
   @override
@@ -744,7 +744,7 @@ class _Translations$tray$ms extends Translations$tray$en {
   @override
   String get open => _root.general.open;
   @override
-  String get close => 'Keluar LocalSend';
+  String get close => 'Keluar Beam';
   @override
   String get closeWindows => 'Keluar';
 }
@@ -959,7 +959,7 @@ class _Translations$settingsTab$general$ms extends Translations$settingsTab$gene
   @override
   String get launchMinimized => 'Mula automatik: Mula tersembunyi';
   @override
-  String get showInContextMenu => 'Tunjukkan LocalSend dalam menu konteks';
+  String get showInContextMenu => 'Tunjukkan Beam dalam menu konteks';
   @override
   String get softwareRendering => 'Pemaparan perisian';
   @override
@@ -1066,7 +1066,7 @@ class _Translations$settingsTab$other$ms extends Translations$settingsTab$other$
   @override
   String get title => 'Lain-lain';
   @override
-  String get support => 'Sokong LocalSend';
+  String get support => 'Sokong Beam';
   @override
   String get donate => 'Derma';
   @override
@@ -1453,7 +1453,7 @@ class _Translations$dialogs$localNetworkUnauthorized$ms extends Translations$dia
   String get title => _root.dialogs.noPermission.title;
   @override
   String get description =>
-      'LocalSend tidak dapat mencari peranti lain tanpa mempunyai kebenaran untuk mengimbas rangkaian tempatan. Sila berikan kebenaran ini dalam tetapan.';
+      'Beam tidak dapat mencari peranti lain tanpa mempunyai kebenaran untuk mengimbas rangkaian tempatan. Sila berikan kebenaran ini dalam tetapan.';
   @override
   String get gotoSettings => 'Tetapan';
 }
@@ -1596,8 +1596,7 @@ class _Translations$dialogs$sendModeHelp$ms extends Translations$dialogs$sendMod
   @override
   String get multiple => 'Menghantar fail kepada beberapa penerima. Pilihan tidak akan dibersihkan.';
   @override
-  String get link =>
-      'Penerima yang tidak mempunyai LocalSend dipasang boleh memuat turun fail yang dipilih dengan membuka pautan dalam pelayar mereka.';
+  String get link => 'Penerima yang tidak mempunyai Beam dipasang boleh memuat turun fail yang dipilih dengan membuka pautan dalam pelayar mereka.';
 }
 
 // Path: dialogs.zoom

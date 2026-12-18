@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/debug/debug_page.dart';
 import 'package:localsend_app/util/i18n.dart';
-import 'package:localsend_app/widget/local_send_logo.dart';
+import 'package:localsend_app/widget/beam_logo.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:routerino/routerino.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -31,24 +31,26 @@ class AboutPage extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 15),
         children: [
           const SizedBox(height: 20),
-          const LocalSendLogo(withText: true),
+          const BeamLogo(withText: true),
           Text(
-            '© ${DateTime.now().year} Tien Nam Do',
+            'File sharing, made for Beam',
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 10),
           Center(
             child: TextButton(
               onPressed: () async {
-                await launchUrl(Uri.parse('https://localsend.org'));
+                await launchUrl(Uri.parse('https://github.com/Adesmith001/beam'));
               },
-              child: const Text('localsend.org'),
+              child: const Text('Beam on GitHub'),
             ),
           ),
           const SizedBox(height: 10),
           Text(t.aboutPage.description.join('\n\n')),
+          const SizedBox(height: 12),
+          const Text('Beam is built on LocalSend. LocalSend is an open-source project created by Tien Nam Do and its contributors.'),
           const SizedBox(height: 20),
-          Text(t.aboutPage.author, style: const TextStyle(fontWeight: FontWeight.bold)),
+          const Text('LocalSend creator', style: TextStyle(fontWeight: FontWeight.bold)),
           Text.rich(
             _buildContributor(
               label: 'Tien Nam Do (@Tienisto)',
@@ -56,7 +58,7 @@ class AboutPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          Text(t.aboutPage.contributors, style: const TextStyle(fontWeight: FontWeight.bold)),
+          const Text('LocalSend contributors', style: TextStyle(fontWeight: FontWeight.bold)),
           ..._contributors.map((contributor) {
             return Text.rich(
               _buildContributor(
@@ -137,15 +139,15 @@ class AboutPage extends StatelessWidget {
             children: [
               TextButton(
                 onPressed: () async {
-                  await launchUrl(Uri.parse('https://localsend.org'));
+                  await launchUrl(Uri.parse('https://github.com/Adesmith001/beam'));
                 },
-                child: const Text('Homepage'),
+                child: const Text('Beam source code'),
               ),
               TextButton(
                 onPressed: () async {
                   await launchUrl(Uri.parse('https://github.com/localsend/localsend'), mode: LaunchMode.externalApplication);
                 },
-                child: const Text('Source Code (Github)'),
+                child: const Text('LocalSend source code'),
               ),
               TextButton(
                 onPressed: () async {

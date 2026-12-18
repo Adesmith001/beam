@@ -187,13 +187,13 @@ class PersistenceService {
     }
 
     if (prefs.getString(_colorKey) == null) {
-      await _initColorSetting(prefs, supportsDynamicColors);
+      await _initColorSetting(prefs);
     } else {
       // fix when device does not support dynamic colors
       final supported = supportsDynamicColors ? ColorMode.values : ColorMode.values.where((e) => e != ColorMode.system);
       final colorMode = supported.firstWhereOrNull((color) => color.name == prefs.getString(_colorKey));
       if (colorMode == null) {
-        await _initColorSetting(prefs, supportsDynamicColors);
+        await _initColorSetting(prefs);
       }
     }
 
@@ -210,10 +210,10 @@ class PersistenceService {
     return PersistenceService._(prefs, isFirstAppStart);
   }
 
-  static Future<void> _initColorSetting(SharedPreferences prefs, bool supportsDynamicColors) async {
+  static Future<void> _initColorSetting(SharedPreferences prefs) async {
     await prefs.setString(
       _colorKey,
-      checkPlatform([TargetPlatform.android]) && supportsDynamicColors ? ColorMode.system.name : ColorMode.localsend.name,
+      ColorMode.localsend.name,
     );
   }
 
@@ -322,7 +322,7 @@ class PersistenceService {
     final value = _prefs.getString(_customColorKey);
     final rgb = value == null ? null : int.tryParse(value, radix: 16);
     if (rgb == null) {
-      return Colors.teal;
+      return const Color(0xFF455BEF);
     }
     return Color(0xff000000 | rgb);
   }

@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
@@ -8,6 +11,32 @@ import 'package:localsend_isolates/model/file_type.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 void main() {
+  testWidgets('adds clipboard text only after the user selects it', (tester) async {
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+      if (call.method == 'Clipboard.getData') return {'text': 'https://beam.example/path'};
+      return null;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+    await tester.pumpWidget(
+      RefenaScope(
+        child: MaterialApp(
+          home: Scaffold(body: FilesTab(onChooseDevice: () {})),
+        ),
+      ),
+    );
+    final ref = tester.element(find.byType(FilesTab)).ref;
+    expect(ref.read(selectedSendingFilesProvider), isEmpty);
+
+    final action = find.text(t.beam.addClipboardText);
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+
+    expect(ref.read(selectedSendingFilesProvider).single.fileType, FileType.text);
+    expect(ref.read(selectedSendingFilesProvider).single.bytes, utf8.encode('https://beam.example/path'));
+  });
+
   testWidgets('only a nonempty selection can continue to device selection', (tester) async {
     tester.view.devicePixelRatio = 1;
     tester.view.physicalSize = const Size(390, 700);

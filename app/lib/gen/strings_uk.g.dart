@@ -40,7 +40,7 @@ class TranslationsUk extends Translations with BaseTranslations<AppLocale, Trans
 
   // Translations
   @override
-  String get appName => 'LocalSend';
+  String get appName => 'Beam';
   @override
   late final _Translations$general$uk general = _Translations$general$uk._(_root);
   @override
@@ -125,7 +125,7 @@ class _Translations$general$uk extends Translations$general$en {
   @override
   String get decline => 'Відхилити';
   @override
-  String get done => 'Виконано';
+  String get done => 'Готово';
   @override
   String get delete => 'Видалити';
   @override
@@ -289,7 +289,7 @@ class _Translations$networkInterfacesPage$uk extends Translations$networkInterfa
   String get title => 'Мережевий інтерфейс';
   @override
   String get info =>
-      'Типово LocalSend використовує всі доступні мережеві інтерфейси. Ви можете виключити небажані мережі тут. Щоб застосувати зміни, потрібно перезапустити сервер.';
+      'Типово Beam використовує всі доступні мережеві інтерфейси. Ви можете виключити небажані мережі тут. Щоб застосувати зміни, потрібно перезапустити сервер.';
   @override
   String get preview => 'Передперегляд';
   @override
@@ -416,7 +416,7 @@ class _Translations$receiveOptionsPage$uk extends Translations$receiveOptionsPag
   @override
   String get destination => _root.settingsTab.receive.destination;
   @override
-  String get appDirectory => '(Папка LocalSend)';
+  String get appDirectory => '(Папка Beam)';
   @override
   String get saveToGallery => _root.settingsTab.receive.saveToGallery;
   @override
@@ -495,7 +495,7 @@ class _Translations$webSharePage$uk extends Translations$webSharePage$en {
   @override
   String pinHint({required Object pin}) => 'PIN-код: «${pin}»';
   @override
-  String get encryptionHint => 'LocalSend використовує самопідписаний сертифікат. Вам потрібно прийняти його в браузері.';
+  String get encryptionHint => 'Beam використовує самопідписаний сертифікат. Вам потрібно прийняти його в браузері.';
   @override
   String pendingRequests({required Object n}) => 'Запити, що очікують на розгляд: ${n}';
 }
@@ -519,10 +519,10 @@ class _Translations$aboutPage$uk extends Translations$aboutPage$en {
 
   // Translations
   @override
-  String get title => 'Про LocalSend';
+  String get title => 'Про Beam';
   @override
   List<String> get description => [
-    'LocalSend — це безплатна програма з відкритим вихідним кодом, яка дозволяє вам безпечно обмінюватися файлами та повідомленнями з пристроями поблизу через локальну мережу, без необхідності підключення до Інтернету.',
+    'Beam — це безплатна програма з відкритим вихідним кодом, яка дозволяє вам безпечно обмінюватися файлами та повідомленнями з пристроями поблизу через локальну мережу, без необхідності підключення до Інтернету.',
     'Ця програма доступна для Android, iOS, macOS, Windows та Linux. Ви можете знайти всі варіанти завантаження на офіційній домашній сторінці.',
   ];
   @override
@@ -546,7 +546,7 @@ class _Translations$donationPage$uk extends Translations$donationPage$en {
   String get title => 'Пожертвувати';
   @override
   String get info =>
-      'LocalSend — це безплатна програма з відкритим вихідним кодом та без реклами. Якщо вона вам подобається, ви можете підтримати її розробку пожертвою.';
+      'Beam — це безплатна програма з відкритим вихідним кодом та без реклами. Якщо вона вам подобається, ви можете підтримати її розробку пожертвою.';
   @override
   String donate({required Object amount}) => 'Пожертвувати ${amount}';
   @override
@@ -662,7 +662,7 @@ class _Translations$tray$uk extends Translations$tray$en {
   @override
   String get open => _root.general.open;
   @override
-  String get close => 'Вийти з LocalSend';
+  String get close => 'Вийти з Beam';
   @override
   String get closeWindows => 'Вийти';
 }
@@ -877,7 +877,7 @@ class _Translations$settingsTab$general$uk extends Translations$settingsTab$gene
   @override
   String get launchMinimized => 'Прихований автозапуск';
   @override
-  String get showInContextMenu => 'Відображати LocalSend в контекстному меню';
+  String get showInContextMenu => 'Відображати Beam в контекстному меню';
   @override
   String get softwareRendering => 'Програмний рендеринг';
   @override
@@ -984,7 +984,7 @@ class _Translations$settingsTab$other$uk extends Translations$settingsTab$other$
   @override
   String get title => 'Інше';
   @override
-  String get support => 'Підтримати LocalSend';
+  String get support => 'Підтримати Beam';
   @override
   String get donate => 'Пожертвувати';
   @override
@@ -1371,7 +1371,7 @@ class _Translations$dialogs$localNetworkUnauthorized$uk extends Translations$dia
   String get title => _root.dialogs.noPermission.title;
   @override
   String get description =>
-      'LocalSend не може знайти інші пристрої без дозволу на сканування локальної мережі. Будь ласка, надайте цей дозвіл у налаштуваннях.';
+      'Beam не може знайти інші пристрої без дозволу на сканування локальної мережі. Будь ласка, надайте цей дозвіл у налаштуваннях.';
   @override
   String get gotoSettings => 'Налаштування';
 }
@@ -1514,7 +1514,7 @@ class _Translations$dialogs$sendModeHelp$uk extends Translations$dialogs$sendMod
   @override
   String get multiple => 'Надсилає файли декільком отримувачам. Вибірку не буде очищено після завершення передачі файлів.';
   @override
-  String get link => 'Отримувачі, у яких не встановлено LocalSend, можуть завантажити вибрані файли, відкривши посилання у своєму браузері.';
+  String get link => 'Отримувачі, у яких не встановлено Beam, можуть завантажити вибрані файли, відкривши посилання у своєму браузері.';
 }
 
 // Path: dialogs.zoom

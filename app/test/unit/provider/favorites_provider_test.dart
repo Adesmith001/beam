@@ -105,6 +105,18 @@ void main() {
     expect(findVerifiedFavorite([favorite], serverHttps: true, senderFingerprint: 'other'), isNull);
     expect(findVerifiedFavorite([favorite], serverHttps: true, senderFingerprint: 'verified'), favorite);
   });
+
+  test('older saved favorites do not gain automatic receive permission', () {
+    final favorite = FavoriteDevice.fromJson({
+      'id': 'older',
+      'fingerprint': 'CERT',
+      'ip': '192.168.1.2',
+      'port': 53317,
+      'alias': 'Older favorite',
+    });
+    expect(favorite.autoAccept, isFalse);
+    expect(favorite.copyWith(autoAccept: true).toJson()['autoAccept'], isTrue);
+  });
 }
 
 FavoriteDevice _createDevice(

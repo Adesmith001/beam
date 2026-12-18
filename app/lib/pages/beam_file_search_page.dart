@@ -3,13 +3,15 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/model/beam_duplicate_finder.dart';
 import 'package:localsend_app/model/beam_file_index.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/beam_file_browser_page.dart';
+import 'package:localsend_isolates/util/file_size_helper.dart';
 
 enum _SearchScope { all, favorites, recents }
 
-enum _SearchAction { refresh, clear }
+enum _SearchAction { refresh, clear, clearRecents }
 
 class BeamFileSearchPage extends StatefulWidget {
   final List<BeamFileIndexSource> sources;
@@ -35,6 +37,10 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
   bool _cleared = false;
   bool _busy = false;
   int _refreshGeneration = 0;
+  int _duplicateGeneration = 0;
+  bool _duplicateBusy = false;
+  int _duplicateCompleted = 0;
+  int _duplicateTotal = 0;
 
   @override
   void initState() {
@@ -66,6 +72,7 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
 
   Future<void> _refresh() async {
     final generation = ++_refreshGeneration;
+    _duplicateGeneration++;
     await _scan?.cancel();
     if (!mounted || generation != _refreshGeneration) {
       return;
@@ -74,12 +81,14 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
       _progress = null;
       _scanFailed = false;
       _cleared = false;
+      _duplicateBusy = false;
     });
     _scan = _startScan();
   }
 
   Future<void> _clear() async {
     final generation = ++_refreshGeneration;
+    _duplicateGeneration++;
     await _scan?.cancel();
     if (mounted && generation == _refreshGeneration) {
       setState(() {
@@ -87,12 +96,14 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
         _cleared = true;
         _progress = null;
         _scanFailed = false;
+        _duplicateBusy = false;
       });
     }
   }
 
   @override
   void dispose() {
+    _duplicateGeneration++;
     _lifecycle.dispose();
     _debounce?.cancel();
     unawaited(_scan?.cancel());
@@ -176,6 +187,98 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
     }
   }
 
+  Future<void> _showStorage() async {
+    final stats = _index.stats;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            ListTile(
+              title: Text(t.beam.storageSummary),
+              subtitle: Text(t.beam.indexedFiles(count: stats.fileCount)),
+            ),
+            for (final category in BeamFileCategory.values)
+              if (stats.bytesByCategory[category] case final bytes?)
+                ListTile(
+                  title: Text(_categoryLabel(category)),
+                  subtitle: LinearProgressIndicator(value: stats.knownBytes == 0 ? 0 : bytes / stats.knownBytes),
+                  trailing: Text(bytes.asReadableFileSize),
+                ),
+            if (stats.unknownSizeCount > 0) ListTile(title: Text(t.beam.unknownFileSizes(count: stats.unknownSizeCount))),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _findDuplicates() async {
+    if (_duplicateBusy || _progress?.isComplete != true) return;
+    final generation = ++_duplicateGeneration;
+    setState(() {
+      _duplicateBusy = true;
+      _duplicateCompleted = 0;
+      _duplicateTotal = 0;
+    });
+    final finder = BeamDuplicateFinder({for (final source in widget.sources) source.id: source.source});
+    try {
+      final result = await finder.scan(
+        _index.indexedFiles,
+        isCancelled: () => !mounted || generation != _duplicateGeneration,
+        onProgress: (completed, total) {
+          if (mounted && generation == _duplicateGeneration && (completed == total || completed % 8 == 0)) {
+            setState(() {
+              _duplicateCompleted = completed;
+              _duplicateTotal = total;
+            });
+          }
+        },
+      );
+      if (!mounted || result.cancelled || generation != _duplicateGeneration) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (context) => SafeArea(
+          child: ListView(
+            shrinkWrap: true,
+            children: [
+              ListTile(title: Text(t.beam.findDuplicates)),
+              if (result.groups.isEmpty) ListTile(title: Text(t.beam.noDuplicates)),
+              for (final group in result.groups)
+                ExpansionTile(
+                  title: Text(t.beam.duplicateGroup(count: group.files.length)),
+                  subtitle: Text(group.size.asReadableFileSize),
+                  children: [
+                    for (final file in group.files)
+                      ListTile(
+                        title: Text(file.entry.name),
+                        subtitle: Text([file.sourceLabel, ...file.folders.map((folder) => folder.name)].join(' / ')),
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          unawaited(_select(file));
+                        },
+                      ),
+                  ],
+                ),
+              if (result.unreadableCount > 0) ListTile(title: Text(t.beam.unreadableFiles(count: result.unreadableCount))),
+              if (result.unknownSizeCount > 0) ListTile(title: Text(t.beam.unknownFileSizes(count: result.unknownSizeCount))),
+            ],
+          ),
+        ),
+      );
+    } finally {
+      if (mounted && generation == _duplicateGeneration) setState(() => _duplicateBusy = false);
+    }
+  }
+
+  void _cancelDuplicates() {
+    _duplicateGeneration++;
+    setState(() => _duplicateBusy = false);
+  }
+
   @override
   Widget build(BuildContext context) {
     final results = _index.search(
@@ -193,11 +296,18 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
       appBar: AppBar(
         title: Text(t.beam.searchFiles),
         actions: [
+          IconButton(tooltip: t.beam.storageSummary, onPressed: _showStorage, icon: const Icon(Icons.pie_chart_outline)),
+          IconButton(
+            tooltip: _duplicateBusy ? t.general.cancel : t.beam.findDuplicates,
+            onPressed: _duplicateBusy ? _cancelDuplicates : (_progress?.isComplete != true ? null : _findDuplicates),
+            icon: Icon(_duplicateBusy ? Icons.close : Icons.content_copy),
+          ),
           PopupMenuButton<_SearchAction>(
             enabled: !_busy,
             itemBuilder: (_) => [
               PopupMenuItem(value: _SearchAction.refresh, child: Text(t.beam.refreshSearch)),
               PopupMenuItem(value: _SearchAction.clear, child: Text(t.beam.clearCachedSearch)),
+              PopupMenuItem(value: _SearchAction.clearRecents, child: Text(t.beam.clearRecentFiles)),
             ],
             onSelected: (action) async {
               switch (action) {
@@ -205,6 +315,9 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
                   await _refresh();
                 case _SearchAction.clear:
                   await _clear();
+                case _SearchAction.clearRecents:
+                  await _index.clearRecents();
+                  if (mounted) setState(() {});
               }
             },
           ),
@@ -246,6 +359,7 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
             ),
           ),
           if (scanning) const LinearProgressIndicator(),
+          if (_duplicateBusy) LinearProgressIndicator(value: _duplicateTotal == 0 ? null : _duplicateCompleted / _duplicateTotal),
           if (_scanFailed || _progress?.unavailableSources.isNotEmpty == true)
             Padding(
               padding: const EdgeInsets.all(12),
