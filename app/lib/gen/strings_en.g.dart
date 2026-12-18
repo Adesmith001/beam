@@ -280,6 +280,18 @@ class Translations$beam$en {
   /// en: 'Only encrypted transfers from this saved device qualify. You can turn this off at any time.'
   String get autoAcceptFromDeviceHint => 'Only encrypted transfers from this saved device qualify. You can turn this off at any time.';
 
+  /// en: 'Confirm device identity'
+  String get confirmDeviceIdentity => 'Confirm device identity';
+
+  /// en: 'Compare this fingerprint with the one shown on the other device before trusting it:'
+  String get compareDeviceFingerprint => 'Compare this fingerprint with the one shown on the other device before trusting it:';
+
+  /// en: 'Turn on encryption before allowing automatic receives from this device.'
+  String get encryptionRequiredForTrust => 'Turn on encryption before allowing automatic receives from this device.';
+
+  /// en: 'The device identity could not be verified.'
+  String get deviceIdentityChanged => 'The device identity could not be verified.';
+
   /// en: 'Refresh search'
   String get refreshSearch => 'Refresh search';
 
