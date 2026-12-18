@@ -252,7 +252,15 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
                   title: Text(t.beam.duplicateGroup(count: group.files.length)),
                   subtitle: Text(group.size.asReadableFileSize),
                   children: [
-                    for (final file in group.files) ListTile(title: Text(file.entry.name), subtitle: Text(file.sourceLabel)),
+                    for (final file in group.files)
+                      ListTile(
+                        title: Text(file.entry.name),
+                        subtitle: Text([file.sourceLabel, ...file.folders.map((folder) => folder.name)].join(' / ')),
+                        onTap: () {
+                          Navigator.of(context).pop();
+                          unawaited(_select(file));
+                        },
+                      ),
                   ],
                 ),
               if (result.unreadableCount > 0) ListTile(title: Text(t.beam.unreadableFiles(count: result.unreadableCount))),
@@ -264,6 +272,11 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
     } finally {
       if (mounted && generation == _duplicateGeneration) setState(() => _duplicateBusy = false);
     }
+  }
+
+  void _cancelDuplicates() {
+    _duplicateGeneration++;
+    setState(() => _duplicateBusy = false);
   }
 
   @override
@@ -285,9 +298,9 @@ class _BeamFileSearchPageState extends State<BeamFileSearchPage> {
         actions: [
           IconButton(tooltip: t.beam.storageSummary, onPressed: _showStorage, icon: const Icon(Icons.pie_chart_outline)),
           IconButton(
-            tooltip: t.beam.findDuplicates,
-            onPressed: _duplicateBusy || _progress?.isComplete != true ? null : _findDuplicates,
-            icon: const Icon(Icons.content_copy),
+            tooltip: _duplicateBusy ? t.general.cancel : t.beam.findDuplicates,
+            onPressed: _duplicateBusy ? _cancelDuplicates : (_progress?.isComplete != true ? null : _findDuplicates),
+            icon: Icon(_duplicateBusy ? Icons.close : Icons.content_copy),
           ),
           PopupMenuButton<_SearchAction>(
             enabled: !_busy,
