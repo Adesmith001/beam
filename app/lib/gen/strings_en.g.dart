@@ -274,6 +274,12 @@ class Translations$beam$en {
   /// en: '{count} files could not be checked'
   String unreadableFiles({required Object count}) => '${count} files could not be checked';
 
+  /// en: 'Accept files from this device automatically'
+  String get autoAcceptFromDevice => 'Accept files from this device automatically';
+
+  /// en: 'Only encrypted transfers from this saved device qualify. You can turn this off at any time.'
+  String get autoAcceptFromDeviceHint => 'Only encrypted transfers from this saved device qualify. You can turn this off at any time.';
+
   /// en: 'Refresh search'
   String get refreshSearch => 'Refresh search';
 

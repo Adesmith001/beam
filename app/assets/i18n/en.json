@@ -64,6 +64,8 @@
     "noDuplicates": "No duplicate files found",
     "duplicateGroup": "{count} matching files",
     "unreadableFiles": "{count} files could not be checked",
+    "autoAcceptFromDevice": "Accept files from this device automatically",
+    "autoAcceptFromDeviceHint": "Only encrypted transfers from this saved device qualify. You can turn this off at any time.",
     "refreshSearch": "Refresh search",
     "clearCachedSearch": "Clear search cache",
     "addToFavorites": "Add to favorites",

@@ -140,12 +140,12 @@ class ReceiveController {
       final currentSettings = server.ref.read(settingsProvider);
       if (currentSettings.quickSave || (state.webUpload && currentSettings.receiveViaLinkAutoAccept)) return true;
       return currentSettings.quickSaveFromFavorites &&
-          findVerifiedFavorite(
+          (findVerifiedFavorite(
                 server.ref.read(favoritesProvider),
                 serverHttps: state.https,
                 senderFingerprint: senderFingerprint,
-              ) !=
-              null;
+              )?.autoAccept ??
+              false);
     }
 
     final allFiles = {for (final file in files.values) file.id: file.fileName};
@@ -440,7 +440,7 @@ class ReceiveController {
           serverHttps: server.getState().https,
           senderFingerprint: session.sender.fingerprint.isEmpty ? null : session.sender.fingerprint,
         );
-        if (favorite != null) {
+        if (favorite?.autoAccept == true) {
           quickSave = true;
         }
       }
