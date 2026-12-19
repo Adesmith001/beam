@@ -487,6 +487,63 @@ void main() {
     expect(ref.read(queuedSendProvider), isEmpty);
   });
 
+  test('retry refuses an unreadable previously verified source before contacting a standard peer', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    const sessionId = '74146a61-6d07-4381-ab53-bd5465b1d803';
+    await SendRecoveryStore(preferences).save({
+      sessionId: SendSessionState(
+        sessionId: sessionId,
+        remoteSessionId: null,
+        background: true,
+        status: SessionStatus.sending,
+        target: _createDevice(fingerprint: 'target'),
+        files: {
+          'file': SendingFile(
+            file: const FileDto(
+              id: 'file',
+              fileName: 'missing.txt',
+              size: 1,
+              fileType: FileType.text,
+              hash: 'saved-hash',
+              preview: null,
+              metadata: null,
+            ),
+            token: null,
+            thumbnail: null,
+            asset: null,
+            path: '/missing-source',
+            bytes: null,
+            errorMessage: null,
+          ),
+        },
+        hashedFileCount: 1,
+        startTime: null,
+        endTime: null,
+        sendingTasks: [],
+        errorMessage: null,
+      ),
+    });
+    final client = _HttpClient();
+    final ref = RefenaContainer(
+      overrides: [
+        sendRecoveryPreferencesProvider.overrideWithValue(preferences),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {IsolateDiscoveryReportOutboundAction: null},
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    await ref.notifier(sendProvider).resumeSession(sessionId);
+    expect(client.prepareCalls, 0);
+    expect(ref.read(sendProvider)[sessionId]?.status, SessionStatus.finishedWithErrors);
+    expect(ref.read(sendProvider)[sessionId]?.errorMessage, contains('Could not read'));
+  });
+
   test('retry after relaunch reprepares with the saved manifest identity', () async {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
