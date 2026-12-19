@@ -283,6 +283,11 @@ void main() {
     expect(restored.files.values.single.file.hash, 'original-sha256');
     expect(restored.files.values.single.token, isNull);
 
+    for (final status in [SessionStatus.canceledBySender, SessionStatus.canceledByReceiver, SessionStatus.finished, SessionStatus.declined]) {
+      await store.save({session.sessionId: session.copyWith(status: status)});
+      expect(store.restore(), isEmpty, reason: '$status is terminal');
+    }
+
     final asset = AssetEntity(id: 'library/photo:1', typeInt: 1, width: 1, height: 1);
     final assetSession = session.copyWith(
       files: {'stable-file': session.files.values.single.copyWith(asset: asset, path: null)},

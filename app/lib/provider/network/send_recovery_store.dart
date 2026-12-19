@@ -19,6 +19,13 @@ class SendRecoveryStore {
   static const key = 'beam.sendRecovery.v1';
   static const _assetPrefix = 'beam-asset-id:';
 
+  static bool _recoverableStatus(SessionStatus status) => const {
+    SessionStatus.waiting,
+    SessionStatus.sending,
+    SessionStatus.paused,
+    SessionStatus.finishedWithErrors,
+  }.contains(status);
+
   static String? assetIdFromPath(String? path) =>
       path?.startsWith(_assetPrefix) == true ? Uri.decodeComponent(path!.substring(_assetPrefix.length)) : null;
 
@@ -105,12 +112,13 @@ class SendRecoveryStore {
         }
         if (files.isEmpty) continue;
         final status = SessionStatus.values.byName(record['status'] as String);
+        if (!_recoverableStatus(status)) continue;
         final sessionId = record['sessionId'] as String;
         restored[sessionId] = SendSessionState(
           sessionId: sessionId,
           remoteSessionId: null,
           background: true,
-          status: status == SessionStatus.finished ? status : SessionStatus.finishedWithErrors,
+          status: SessionStatus.finishedWithErrors,
           target: target,
           files: files,
           hashedFileCount: files.length,
@@ -130,7 +138,7 @@ class SendRecoveryStore {
     final encoded = <String>[];
     for (final session in sessions.values) {
       final target = session.target;
-      if (target.ip == null || session.files.isEmpty || session.status == SessionStatus.canceledBySender) continue;
+      if (target.ip == null || session.files.isEmpty || !_recoverableStatus(session.status)) continue;
       if (!session.files.values.every(
         (file) => file.asset != null || file.path != null || (file.bytes != null && file.bytes!.length <= 1024 * 1024),
       )) {
