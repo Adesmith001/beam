@@ -206,6 +206,22 @@ jobs:
         working-directory: app
         run: flutter build linux --debug
 
+  windows-build:
+    name: Windows debug build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Flutter
+        uses: flutter-actions/setup-flutter@v4
+        with:
+          version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - name: Set up Rust
+        run: rustup toolchain install --profile minimal
+      - name: Build Windows debug bundle
+        working-directory: app
+        run: flutter build windows --debug
+
   mobile-build:
     name: Debug build (${{ matrix.platform }})
     strategy:
@@ -260,10 +276,10 @@ jobs:
   merge-check:
     name: Beam CI
     if: ${{ always() }}
-    needs: [format, test, rust, packaging, mobile-build, linux-build]
+    needs: [format, test, rust, packaging, mobile-build, linux-build, windows-build]
     runs-on: ubuntu-latest
     steps:
       - name: Require every CI job to succeed
         env:
           RESULTS: ${{ join(needs.*.result, ',') }}
-        run: test "$RESULTS" = "success,success,success,success,success,success"
+        run: test "$RESULTS" = "success,success,success,success,success,success,success"
