@@ -28,9 +28,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         navigatorKey: ref.read(navigationProvider).key,
-        home: PageView(
-          controller: ref.read(homePageControllerProvider).controller,
-          children: HomeTab.values.map((tab) => Text(tab.label)).toList(),
+        home: Scaffold(
+          body: PageView(
+            controller: ref.read(homePageControllerProvider).controller,
+            children: HomeTab.values.map((tab) => Text(tab.label)).toList(),
+          ),
         ),
       ),
     );

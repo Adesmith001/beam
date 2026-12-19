@@ -10,6 +10,7 @@ import 'package:localsend_app/util/native/channel/android_channel.dart' as andro
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/rust/api/model.dart' show FileMetadata;
 import 'package:localsend_isolates/rust/frb_generated.dart';
+import 'package:path/path.dart' as p;
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wechat_assets_picker/wechat_assets_picker.dart';
@@ -136,6 +137,16 @@ void main() {
     expect(selected, hasLength(1));
     expect(selected.single.name, 'Documents/Test.pdf');
     expect(selected.single.path, uri);
+    var emptyReported = false;
+    await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsync(
+          AddAndroidDirectoryAction(
+            android.PickDirectoryResult(directoryUri: folder, files: []),
+            onEmptyFolder: () => emptyReported = true,
+          ),
+        );
+    expect(emptyReported, isTrue);
   });
 
   test('a failed shared item does not discard other imported items', () async {
@@ -241,14 +252,17 @@ void main() {
     addTearDown(() async => root.delete(recursive: true));
     final selected = await Directory('${root.path}/selected').create();
     final nested = await Directory('${selected.path}/nested').create();
+    final empty = await Directory('${selected.path}/empty').create();
     await File('${selected.path}/one.txt').writeAsString('one');
     await File('${nested.path}/two.txt').writeAsString('two');
     final ref = RefenaContainer();
     addTearDown(ref.disposeContainer);
-    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(selected.path));
+    final emptyFolders = <String>[];
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(selected.path, onEmptyFolder: emptyFolders.add));
     await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(selected.path));
     expect(ref.read(selectedSendingFilesProvider).map((item) => item.name).toSet(), {'selected/one.txt', 'selected/nested/two.txt'});
     expect(ref.read(selectedSendingFilesProvider), hasLength(2));
+    expect(emptyFolders, [p.normalize(p.absolute(empty.path))]);
   });
 
   test(

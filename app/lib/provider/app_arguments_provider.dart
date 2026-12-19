@@ -28,6 +28,7 @@ class HandleAppStartArgumentsAction extends AsyncGlobalAction {
 
     DialogRoute<void>? progress;
     var shareFailed = false;
+    var emptyFolderSkipped = false;
     final timer = Timer(const Duration(milliseconds: 300), () {
       final navigator = ref.read(navigationProvider).key.currentState;
       if (navigator != null) {
@@ -40,7 +41,7 @@ class HandleAppStartArgumentsAction extends AsyncGlobalAction {
       final filesAdded = await ref
           .redux(selectedSendingFilesProvider)
           .dispatchAsyncTakeResult(
-            LoadSelectionFromArgsAction(args, onShareError: (_, _) => shareFailed = true),
+            LoadSelectionFromArgsAction(args, onShareError: (_, _) => shareFailed = true, onEmptyFolder: () => emptyFolderSkipped = true),
           );
       if (filesAdded) {
         ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
@@ -52,8 +53,10 @@ class HandleAppStartArgumentsAction extends AsyncGlobalAction {
         route.navigator!.removeRoute(route);
       }
       final navigator = ref.read(navigationProvider).key.currentState;
-      if (shareFailed && navigator != null && navigator.mounted) {
-        ScaffoldMessenger.maybeOf(navigator.context)?.showSnackBar(SnackBar(content: Text(t.beam.fileUnavailable)));
+      if ((shareFailed || emptyFolderSkipped) && navigator != null && navigator.mounted) {
+        ScaffoldMessenger.maybeOf(navigator.context)?.showSnackBar(
+          SnackBar(content: Text([if (shareFailed) t.beam.fileUnavailable, if (emptyFolderSkipped) t.beam.emptyFoldersSkipped].join('\n'))),
+        );
       }
     }
   }

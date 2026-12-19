@@ -195,6 +195,7 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
 
 Future<void> _pickFolder(BuildContext context, Ref ref) async {
   var skippedLinks = false;
+  var skippedEmptyFolders = false;
   if (checkPlatform([TargetPlatform.android])) {
     try {
       await Permission.storage.request();
@@ -219,12 +220,18 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
       // Android 8 and above have more predictable content URIs that we can parse.
       final result = await android_channel.pickDirectoryAndroid();
       if (result != null) {
-        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddAndroidDirectoryAction(result));
+        await ref
+            .redux(selectedSendingFilesProvider)
+            .dispatchAsync(AddAndroidDirectoryAction(result, onEmptyFolder: () => skippedEmptyFolders = true));
       }
     } else {
       final directoryPath = await pickDirectoryPath();
       if (directoryPath != null) {
-        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(directoryPath, onSkippedLink: (_) => skippedLinks = true));
+        await ref
+            .redux(selectedSendingFilesProvider)
+            .dispatchAsync(
+              AddDirectoryAction(directoryPath, onSkippedLink: (_) => skippedLinks = true, onEmptyFolder: (_) => skippedEmptyFolders = true),
+            );
       }
     }
   } catch (e) {
@@ -240,8 +247,10 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
   } finally {
     // ignore: use_build_context_synchronously
     Routerino.context.popUntilRoot(); // remove loading dialog
-    if (skippedLinks && context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.folderLinksSkipped)));
+    if ((skippedLinks || skippedEmptyFolders) && context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text([if (skippedLinks) t.beam.folderLinksSkipped, if (skippedEmptyFolders) t.beam.emptyFoldersSkipped].join('\n'))),
+      );
     }
   }
 }

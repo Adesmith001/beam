@@ -160,6 +160,9 @@ class Translations$beam$en {
   /// en: 'Symbolic links in this folder were not added.'
   String get folderLinksSkipped => 'Symbolic links in this folder were not added.';
 
+  /// en: 'Empty folders cannot be sent and were not added.'
+  String get emptyFoldersSkipped => 'Empty folders cannot be sent and were not added.';
+
   /// en: 'This file is no longer available.'
   String get fileUnavailable => 'This file is no longer available.';
 

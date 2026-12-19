@@ -107,12 +107,17 @@ class _HomePageState extends State<HomePage> with Refena {
       },
       onDragDone: (event) async {
         var skippedLinks = false;
+        var skippedEmptyFolders = false;
         // the drop may contain a mix of files and directories
         final droppedDirectories = event.files.where((file) => Directory(file.path).existsSync()).toList();
         final droppedFiles = event.files.where((file) => !Directory(file.path).existsSync()).toList();
 
         for (final directory in droppedDirectories) {
-          await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(directory.path, onSkippedLink: (_) => skippedLinks = true));
+          await ref
+              .redux(selectedSendingFilesProvider)
+              .dispatchAsync(
+                AddDirectoryAction(directory.path, onSkippedLink: (_) => skippedLinks = true, onEmptyFolder: (_) => skippedEmptyFolders = true),
+              );
         }
 
         if (droppedFiles.isNotEmpty) {
@@ -126,8 +131,10 @@ class _HomePageState extends State<HomePage> with Refena {
               );
         }
         vm.changeTab(HomeTab.send);
-        if (skippedLinks && context.mounted) {
-          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.folderLinksSkipped)));
+        if ((skippedLinks || skippedEmptyFolders) && context.mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(content: Text([if (skippedLinks) t.beam.folderLinksSkipped, if (skippedEmptyFolders) t.beam.emptyFoldersSkipped].join('\n'))),
+          );
         }
       },
       child: ResponsiveBuilder(

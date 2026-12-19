@@ -250,8 +250,9 @@ class AddFilesBestEffortAction<T> extends AsyncReduxActionWithResult<SelectedSen
 class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final String directoryPath;
   final void Function(String path)? onSkippedLink;
+  final void Function(String path)? onEmptyFolder;
 
-  AddDirectoryAction(this.directoryPath, {this.onSkippedLink});
+  AddDirectoryAction(this.directoryPath, {this.onSkippedLink, this.onEmptyFolder});
 
   @override
   Future<List<CrossFile>> reduce() async {
@@ -259,9 +260,18 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
     final newFiles = <CrossFile>[];
     final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
     final directoryName = p.basename(directoryPath);
+    final root = p.normalize(p.absolute(directoryPath));
+    final directories = <String>{root};
+    final nonEmpty = <String>{};
     final sendIgnore = SendIgnore();
     await for (final entity in Directory(directoryPath).list(recursive: true, followLinks: false)) {
       if (entity is File) {
+        var parent = p.normalize(p.absolute(p.dirname(entity.path)));
+        while (parent == root || p.isWithin(root, parent)) {
+          nonEmpty.add(parent);
+          if (parent == root) break;
+          parent = p.dirname(parent);
+        }
         final innerRelative = p.relative(entity.path, from: directoryPath).replaceAll('\\', '/');
         final relative = '$directoryName/$innerRelative';
         if (sendIgnore.isIgnoreFile(p.basename(entity.path))) {
@@ -294,9 +304,14 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
         if (selected.add(('path', entity.path))) {
           newFiles.add(file);
         }
+      } else if (entity is Directory) {
+        directories.add(p.normalize(p.absolute(entity.path)));
       } else if (entity is Link) {
         onSkippedLink?.call(entity.path);
       }
+    }
+    for (final directory in directories.difference(nonEmpty)) {
+      onEmptyFolder?.call(directory);
     }
 
     return List.unmodifiable([
@@ -309,14 +324,16 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
 /// A special [AddDirectoryAction] specifically for Android.
 class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final android_channel.PickDirectoryResult result;
+  final void Function()? onEmptyFolder;
 
-  AddAndroidDirectoryAction(this.result);
+  AddAndroidDirectoryAction(this.result, {this.onEmptyFolder});
 
   @override
   Future<List<CrossFile>> reduce() async {
     final newFiles = <CrossFile>[];
     final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
     _logger.info('Reading files in ${result.directoryUri}');
+    if (result.files.isEmpty) onEmptyFolder?.call();
 
     final basePath = ContentUriHelper.getPathFromTreeUri(result.directoryUri);
     if (basePath == null) {
@@ -391,9 +408,10 @@ class RemoveSelectedFileAction extends ReduxAction<SelectedSendingFilesNotifier,
 class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSendingFilesNotifier, List<CrossFile>, bool> {
   final List<String> args;
   final void Function(Object, StackTrace)? onShareError;
+  final void Function()? onEmptyFolder;
   final Future<CrossFile> Function(SharedAttachment)? sharedAttachmentConverter;
 
-  LoadSelectionFromArgsAction(this.args, {this.onShareError, this.sharedAttachmentConverter});
+  LoadSelectionFromArgsAction(this.args, {this.onShareError, this.onEmptyFolder, this.sharedAttachmentConverter});
 
   @override
   Future<(List<CrossFile>, bool)> reduce() async {
@@ -465,6 +483,7 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
           AddDirectoryAction(
             arg,
             onSkippedLink: (path) => onShareError?.call(FileSystemException('Symbolic link skipped', path), StackTrace.current),
+            onEmptyFolder: (_) => onEmptyFolder?.call(),
           ),
         );
         filesAdded = true;
