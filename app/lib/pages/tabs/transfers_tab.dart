@@ -169,7 +169,7 @@ class _TransferTile extends StatelessWidget {
           if (progress != null) LinearProgressIndicator(value: progress!.clamp(0, 1), semanticsLabel: statusText),
         ],
       ),
-      trailing: status == SessionStatus.paused
+      trailing: sending && status == SessionStatus.paused
           ? Wrap(
               children: [
                 IconButton(
@@ -210,6 +210,16 @@ class _TransferTile extends StatelessWidget {
               tooltip: t.general.cancel,
               icon: const Icon(Icons.close),
               onPressed: () => context.ref.notifier(sendProvider).cancelSession(sessionId),
+            )
+          : !sending && status == SessionStatus.sending
+          ? IconButton(
+              tooltip: t.general.cancel,
+              icon: const Icon(Icons.close),
+              onPressed: () {
+                if (context.ref.read(serverProvider)?.session?.sessionId == sessionId) {
+                  context.ref.notifier(serverProvider).cancelSession();
+                }
+              },
             )
           : null,
       onTap: status == SessionStatus.waiting
