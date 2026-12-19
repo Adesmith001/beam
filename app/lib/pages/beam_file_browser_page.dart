@@ -224,9 +224,10 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
     setState(() => _busy = true);
     try {
       final files = <CrossFile>[];
+      var skippedEmptyFolders = false;
       for (final entry in entries) {
         if (entry.isDirectory) {
-          files.addAll(await prepareBeamFolder(widget.source, entry));
+          files.addAll(await prepareBeamFolder(widget.source, entry, onEmptyFolder: (_) => skippedEmptyFolders = true));
         } else {
           files.add(await widget.source.prepareSend(entry));
         }
@@ -238,6 +239,9 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
           _selected.clear();
           _selecting = false;
         });
+        if (skippedEmptyFolders) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.beam.emptyFoldersSkipped)));
+        }
       }
     } catch (_) {
       if (mounted) {

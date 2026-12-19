@@ -4,7 +4,7 @@ import 'package:localsend_app/model/beam_file_source.dart';
 import 'package:localsend_app/model/cross_file.dart';
 
 /// Prepares a whole folder atomically, keeping its name and relative paths.
-Future<List<CrossFile>> prepareBeamFolder(BeamFileSource source, BeamFileEntry folder) async {
+Future<List<CrossFile>> prepareBeamFolder(BeamFileSource source, BeamFileEntry folder, {void Function(String path)? onEmptyFolder}) async {
   final pending = Queue<({BeamFileEntry entry, String parent})>()..add((entry: folder, parent: ''));
   final directories = <String>{};
   final names = <String>{};
@@ -25,7 +25,9 @@ Future<List<CrossFile>> prepareBeamFolder(BeamFileSource source, BeamFileEntry f
       }
       final children = await source.list(directoryId: entry.id);
       if (children.isEmpty) {
-        throw const FormatException('Empty folders cannot be represented by the transfer protocol');
+        if (onEmptyFolder == null) throw const FormatException('Empty folders cannot be represented by the transfer protocol');
+        onEmptyFolder(relative);
+        continue;
       }
       pending.addAll(children.map((child) => (entry: child, parent: relative)));
     } else {

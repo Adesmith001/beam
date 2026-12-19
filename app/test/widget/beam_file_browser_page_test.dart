@@ -39,6 +39,15 @@ class _OpaqueSource implements BeamFileSource {
   }
 }
 
+class _MixedFolderSource extends _OpaqueSource {
+  @override
+  Future<List<BeamFileEntry>> list({String? directoryId}) async => switch (directoryId) {
+    'directory:123' => [_OpaqueSource.file, const BeamFileEntry(id: 'empty', name: 'Empty', isDirectory: true)],
+    'empty' => [],
+    _ => super.list(directoryId: directoryId),
+  };
+}
+
 void main() {
   test('preparing a folder preserves the relative name and provider URI', () async {
     final source = _OpaqueSource();
@@ -46,6 +55,15 @@ void main() {
     final file = (await prepareBeamFolder(source, folder)).single;
     expect(file.name, 'Project/Notes.txt');
     expect(file.path, 'content://provider/documents/456');
+  });
+
+  test('a mixed folder keeps files and reports empty folders', () async {
+    final source = _MixedFolderSource();
+    final skipped = <String>[];
+    final files = await prepareBeamFolder(source, _OpaqueSource.folder, onEmptyFolder: skipped.add);
+    expect(files.single.name, 'Project/Notes.txt');
+    expect(skipped, ['Project/Empty']);
+    await expectLater(prepareBeamFolder(source, _OpaqueSource.folder), throwsFormatException);
   });
 
   testWidgets('selects a file inside an opaque provider folder', (tester) async {
