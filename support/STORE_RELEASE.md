@@ -2,6 +2,8 @@
 
 The **Store builds** GitHub Actions workflow creates signed Android App Bundles and iOS IPAs on demand. Choose an unused, increasing build number and a three-part numeric store version when running it. The defaults are intended for the first 1.0 beta. Upload switches default to off. Select either or both platforms; only the selected platforms require signing credentials. An upload requires its corresponding platform to be selected.
 
+Beam CI also builds an Android release bundle with a disposable key to check release compilation without store credentials. That CI-only bundle is not a store release and must not be uploaded to Google Play; use the Store builds workflow with the real upload key for internal testing.
+
 ## Account setup
 
 Create the app in App Store Connect with bundle ID `com.adesmith001.beam` and register the Share Extension ID `com.adesmith001.beam.ShareExtension`. Enable the shared app group `group.com.adesmith001.beam` for both IDs and the capabilities required by their entitlements. Create App Store distribution provisioning profiles for both targets and a matching Apple Distribution certificate with its private key. The Apple team must have access to the app and an App Store Connect API key with upload permission.

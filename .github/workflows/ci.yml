@@ -328,6 +328,13 @@ jobs:
           name: beam-android-debug
           path: app/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
+      - name: Build Android release bundle with disposable test signing
+        if: matrix.platform == 'android'
+        working-directory: app
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/beam-ci.jks" -storepass beam-ci-only -keypass beam-ci-only -alias beam-ci -dname 'CN=Beam CI only' -keyalg RSA -keysize 2048 -validity 1 -noprompt
+          printf 'storeFile=%s\nstorePassword=beam-ci-only\nkeyPassword=beam-ci-only\nkeyAlias=beam-ci\n' "$RUNNER_TEMP/beam-ci.jks" > android/key.properties
+          flutter build appbundle --release --build-name 1.0.0 --build-number 1
       - name: Build unsigned iOS debug app
         if: matrix.platform == 'ios'
         working-directory: app
