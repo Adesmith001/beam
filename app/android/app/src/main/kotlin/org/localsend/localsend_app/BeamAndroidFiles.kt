@@ -145,7 +145,7 @@ internal class BeamAndroidFiles(private val activity: Activity) {
                             false
                         }
                         val metadata = readPickedMedia(uri)
-                        if (persisted) metadata else metadata + ("stagedPath" to stagePickedMedia(uri).path)
+                        if (persisted) metadata else metadata + ("stagedPath" to stageTemporaryContent(uri).path)
                     } catch (_: Exception) {
                         mapOf("error" to "unavailable")
                     }
@@ -285,7 +285,7 @@ internal class BeamAndroidFiles(private val activity: Activity) {
         throw FileNotFoundException("Selected media is unavailable")
     }
 
-    private fun stagePickedMedia(uri: Uri): File {
+    fun stageTemporaryContent(uri: Uri): File {
         val root = stagingRoot()
         if (!root.isDirectory && !root.mkdirs() && !root.isDirectory) throw FileNotFoundException("Cannot create staging directory")
         val destination = File(root, "beam-${UUID.randomUUID()}")
