@@ -4,6 +4,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/util/file_type_ext.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:uri_content/uri_content.dart';
@@ -46,11 +47,46 @@ class SmartFileThumbnail extends StatelessWidget {
         fileType: fileType,
       );
     } else {
+      final assetId = SendRecoveryStore.assetIdFromPath(path);
+      if (assetId != null) {
+        return _RestoredAssetThumbnail(assetId: assetId, fileType: fileType);
+      }
       return FilePathThumbnail(
         path: path,
         fileType: fileType,
       );
     }
+  }
+}
+
+class _RestoredAssetThumbnail extends StatefulWidget {
+  final String assetId;
+  final FileType fileType;
+
+  const _RestoredAssetThumbnail({required this.assetId, required this.fileType});
+
+  @override
+  State<_RestoredAssetThumbnail> createState() => _RestoredAssetThumbnailState();
+}
+
+class _RestoredAssetThumbnailState extends State<_RestoredAssetThumbnail> {
+  late Future<AssetEntity?> _asset = AssetEntity.fromId(widget.assetId);
+
+  @override
+  void didUpdateWidget(covariant _RestoredAssetThumbnail oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.assetId != widget.assetId) _asset = AssetEntity.fromId(widget.assetId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<AssetEntity?>(
+      future: _asset,
+      builder: (context, snapshot) {
+        final asset = snapshot.data;
+        return asset == null ? _Thumbnail(icon: widget.fileType.icon, thumbnail: null) : AssetThumbnail(asset: asset, fileType: widget.fileType);
+      },
+    );
   }
 }
 
