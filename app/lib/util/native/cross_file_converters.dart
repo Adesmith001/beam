@@ -7,10 +7,14 @@ import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/rust/api/metadata.dart';
+import 'package:localsend_isolates/rust/api/model.dart' show FileMetadata;
 import 'package:localsend_isolates/util/file_path_helper.dart';
+import 'package:logging/logging.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_handler/share_handler.dart';
 import 'package:wechat_assets_picker/wechat_assets_picker.dart';
+
+final _logger = Logger('CrossFileConverters');
 
 /// Utility functions to convert third party models to common [CrossFile] model.
 class CrossFileConverters {
@@ -79,7 +83,7 @@ class CrossFileConverters {
     final fileName = attachment.path.fileName;
     final support = await getApplicationSupportDirectory();
     final file = await stageSharedAttachment(File(attachment.path), support);
-    final metadata = await readFileMetadata(path: attachment.path);
+    final metadata = await readSharedMetadata(attachment.path);
     return CrossFile(
       name: fileName,
       fileType: fileName.guessFileType(),
@@ -106,6 +110,16 @@ class CrossFileConverters {
       lastModified: null,
       lastAccessed: null,
     );
+  }
+}
+
+/// Metadata is optional; an unavailable timestamp must not discard staged bytes.
+Future<FileMetadata?> readSharedMetadata(String path, {Future<FileMetadata?> Function(String path)? lookup}) async {
+  try {
+    return await (lookup ?? ((path) => readFileMetadata(path: path)))(path);
+  } catch (error, stackTrace) {
+    _logger.warning('Could not read shared file metadata', error, stackTrace);
+    return null;
   }
 }
 

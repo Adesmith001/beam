@@ -17,5 +17,7 @@ void main() {
     final entries = await Directory('${root.path}/beam-shares').list().toList();
     expect(entries, hasLength(1));
     expect(entries.single.path, staged.parent.path);
+    expect(await readSharedMetadata(source.path, lookup: (_) async => throw FileSystemException('Unavailable')), isNull);
+    expect(await staged.readAsString(), 'shared content');
   });
 }
