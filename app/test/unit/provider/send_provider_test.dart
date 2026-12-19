@@ -285,7 +285,7 @@ void main() {
 
     final asset = AssetEntity(id: 'library/photo:1', typeInt: 1, width: 1, height: 1);
     final assetSession = session.copyWith(
-      files: {'stable-file': session.files.values.single.copyWith(asset: asset, path: '/temporary/photo.jpg')},
+      files: {'stable-file': session.files.values.single.copyWith(asset: asset, path: null)},
     );
     await store.save({session.sessionId: assetSession});
     final saved = jsonDecode(preferences.getStringList(SendRecoveryStore.key)!.single) as Map<String, dynamic>;

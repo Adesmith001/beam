@@ -131,7 +131,11 @@ class SendRecoveryStore {
     for (final session in sessions.values) {
       final target = session.target;
       if (target.ip == null || session.files.isEmpty || session.status == SessionStatus.canceledBySender) continue;
-      if (!session.files.values.every((file) => file.path != null || (file.bytes != null && file.bytes!.length <= 1024 * 1024))) continue;
+      if (!session.files.values.every(
+        (file) => file.asset != null || file.path != null || (file.bytes != null && file.bytes!.length <= 1024 * 1024),
+      )) {
+        continue;
+      }
       try {
         encoded.add(
           jsonEncode({

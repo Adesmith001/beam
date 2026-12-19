@@ -83,7 +83,7 @@ bool canResumeSend(SendSessionState session) =>
     (session.status == SessionStatus.paused || (session.status == SessionStatus.finishedWithErrors && session.remoteSessionId == null)) &&
     session.target.ip != null &&
     session.files.isNotEmpty &&
-    session.files.values.every((file) => file.path != null || file.bytes != null);
+    session.files.values.every((file) => file.asset != null || file.path != null || file.bytes != null);
 
 /// This provider manages sending files to other devices.
 ///
