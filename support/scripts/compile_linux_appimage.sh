@@ -17,7 +17,7 @@ mkdir -p "$work_dir/AppDir" "$work_dir/support/build/appimage"
 cp -a build/linux/x64/release/bundle/. "$work_dir/AppDir/"
 cp "$repo_root/support/build/appimage/com.adesmith001.beam.desktop" "$work_dir/support/build/appimage/"
 cp "$repo_root/support/build/appimage/AppImageBuilder_x86_64.yml" "$work_dir/AppImageBuilder.yml"
-install -Dm644 assets/img/logo-512.png "$work_dir/AppDir/usr/share/icons/hicolor/512x512/apps/localsend.png"
+install -Dm644 assets/img/logo-512.png "$work_dir/AppDir/usr/share/icons/hicolor/512x512/apps/beam.png"
 
 cd "$work_dir"
 APP_VERSION="$(sed -n 's/^    version: \([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)$/\1/p' AppImageBuilder.yml)"

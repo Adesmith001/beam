@@ -10,7 +10,7 @@ AppDir:
   app_info:
     id: com.adesmith001.beam
     name: Beam
-    icon: localsend
+    icon: beam
     version: 1.19.1
     exec: localsend_app
     exec_args: $@

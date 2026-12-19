@@ -21,7 +21,7 @@ cat > "$fixture/bin/appimage-builder" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 test -f AppDir/localsend_app
-test -f AppDir/usr/share/icons/hicolor/512x512/apps/localsend.png
+test -f AppDir/usr/share/icons/hicolor/512x512/apps/beam.png
 test -f support/build/appimage/com.adesmith001.beam.desktop
 test -f AppImageBuilder.yml
 printf 'fake image' > "Beam-${APP_VERSION}-linux-x86-64.AppImage"

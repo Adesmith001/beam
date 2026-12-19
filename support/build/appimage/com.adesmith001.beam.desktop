@@ -1,7 +1,7 @@
 [Desktop Entry]
 Name=Beam
 Exec=localsend_app
-Icon=localsend
+Icon=beam
 Type=Application
 Terminal=false
 Categories=Utility;
