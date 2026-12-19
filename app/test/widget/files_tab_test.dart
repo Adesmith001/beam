@@ -14,6 +14,42 @@ import 'package:localsend_isolates/model/file_type.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 void main() {
+  testWidgets('iOS document picker explains possible cloud downloads before opening', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const channel = MethodChannel('beam-ios-file-source');
+    var pickerCalls = 0;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'pickDocuments');
+      pickerCalls++;
+      return [];
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(
+      RefenaScope(
+        child: MaterialApp(
+          home: Scaffold(body: FilesTab(onChooseDevice: () {})),
+        ),
+      ),
+    );
+    final files = find.text(t.sendTab.picker.file);
+    await tester.ensureVisible(files);
+    await tester.tap(files);
+    await tester.pumpAndSettle();
+    expect(find.text(t.beam.pickerMayDownload), findsOneWidget);
+    expect(pickerCalls, 0);
+    await tester.tap(find.text(t.general.cancel));
+    await tester.pumpAndSettle();
+    expect(pickerCalls, 0);
+
+    await tester.tap(files);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t.general.continueStr));
+    await tester.pumpAndSettle();
+    expect(pickerCalls, 1);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   testWidgets('desktop search opens without requesting iOS file access', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

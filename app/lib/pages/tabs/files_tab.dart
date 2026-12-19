@@ -215,6 +215,7 @@ class FilesTab extends StatelessWidget {
 
   Future<void> _pickIosFiles(BuildContext context) async {
     try {
+      if (!await _confirmIosPicker(context, t.sendTab.picker.file) || !context.mounted) return;
       final selection = await pickIosBeamDocuments();
       if (context.mounted) {
         await _addFiles(context, selection.files);
@@ -230,6 +231,20 @@ class FilesTab extends StatelessWidget {
       }
     }
   }
+
+  Future<bool> _confirmIosPicker(BuildContext context, String title) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(title),
+          content: Text(t.beam.pickerMayDownload),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(t.general.cancel)),
+            FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.general.continueStr)),
+          ],
+        ),
+      ) ==
+      true;
 
   Future<void> _showIosMedia(BuildContext context) async {
     final choices = {
@@ -271,18 +286,8 @@ class FilesTab extends StatelessWidget {
             );
           }
         case _IosMediaAction.pick:
-          final confirmed = await showDialog<bool>(
-            context: context,
-            builder: (dialogContext) => AlertDialog(
-              title: Text(t.beam.choosePhotosAndVideos),
-              content: Text(t.beam.pickerMayDownload),
-              actions: [
-                TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(t.general.cancel)),
-                FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.general.continueStr)),
-              ],
-            ),
-          );
-          if (confirmed == true && context.mounted) {
+          final confirmed = await _confirmIosPicker(context, t.beam.choosePhotosAndVideos);
+          if (confirmed && context.mounted) {
             final selection = await pickIosBeamPhotos();
             if (context.mounted) {
               await _addFiles(context, selection.files);
