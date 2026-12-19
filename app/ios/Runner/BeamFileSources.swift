@@ -126,17 +126,14 @@ final class BeamFileSources: NSObject, UIDocumentPickerDelegate {
         return try self.saveFolder(folder, replacingID: replacingID)
       case .files:
         var staged: [[String: Any]] = []
-        do {
-          for url in urls {
+        for url in urls {
+          do {
             staged.append(try self.withScope(url) { try self.stageDocument(url, allowCloud: true) })
+          } catch {
+            staged.append(["error": (error as? BeamSourceError ?? .unavailable).rawValue])
           }
-          return staged
-        } catch {
-          for file in staged {
-            if let path = file["path"] as? String { try? self.fileManager.removeItem(atPath: path) }
-          }
-          throw error
         }
+        return staged
       }
     }
   }
@@ -236,15 +233,18 @@ final class BeamFileSources: NSObject, UIDocumentPickerDelegate {
           .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey,
           .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey,
         ]
-        return try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
-          .compactMap { child -> [String: Any]? in
+        return try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys), options: [])
+          .map { child -> [String: Any] in
             let name = child.lastPathComponent
             var item: [String: Any] = ["id": id + "/" + name, "name": name, "isDirectory": false]
             guard let values = try? child.resourceValues(forKeys: keys) else {
               item["reason"] = BeamSourceError.unavailable.rawValue
               return item
             }
-            guard values.isSymbolicLink != true else { return nil }
+            if values.isSymbolicLink == true {
+              item["reason"] = BeamSourceError.unavailable.rawValue
+              return item
+            }
             item["isDirectory"] = values.isDirectory == true && values.isPackage != true
             if values.isPackage == true || (values.isDirectory != true && values.isRegularFile != true) {
               item["reason"] = BeamSourceError.unavailable.rawValue
@@ -298,7 +298,7 @@ final class BeamFileSources: NSObject, UIDocumentPickerDelegate {
     return try coordinatedRead(url) { file in
       let values = try file.resourceValues(forKeys: keys)
       guard values.isRegularFile == true, values.isSymbolicLink != true else { throw BeamSourceError.unavailable }
-      let destination = stagingURL(for: url.lastPathComponent)
+      let destination = try stagingURL(for: url.lastPathComponent)
       do {
         try fileManager.copyItem(at: file, to: destination)
         return stagedFile(destination, name: url.lastPathComponent, modified: values.contentModificationDate)
@@ -309,8 +309,14 @@ final class BeamFileSources: NSObject, UIDocumentPickerDelegate {
     }
   }
 
-  private func stagingURL(for filename: String) -> URL {
-    let base = fileManager.temporaryDirectory.appendingPathComponent("beam-" + UUID().uuidString)
+  private func stagingURL(for filename: String) throws -> URL {
+    let support = try fileManager.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    var staging = support.appendingPathComponent("beam-ios-staging", isDirectory: true)
+    try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try staging.setResourceValues(values)
+    let base = staging.appendingPathComponent("beam-" + UUID().uuidString)
     let fileExtension = (filename as NSString).pathExtension
     return fileExtension.isEmpty ? base : base.appendingPathExtension(fileExtension)
   }
@@ -458,7 +464,13 @@ extension BeamFileSources {
       finish(result, failure: BeamSourceError.unavailable)
       return
     }
-    let destination = stagingURL(for: original.originalFilename)
+    let destination: URL
+    do {
+      destination = try stagingURL(for: original.originalFilename)
+    } catch {
+      finish(result, failure: error)
+      return
+    }
     let options = PHAssetResourceRequestOptions()
     options.isNetworkAccessAllowed = allowNetwork
     PHAssetResourceManager.default().writeData(for: original, toFile: destination, options: options) { error in
@@ -494,7 +506,7 @@ extension BeamFileSources {
     var config = PHPickerConfiguration(photoLibrary: .shared())
     config.filter = .any(of: [.images, .videos])
     config.preferredAssetRepresentationMode = .current
-    config.selectionLimit = 1
+    config.selectionLimit = 0
     let picker = PHPickerViewController(configuration: config)
     pendingPicker = result
     picker.delegate = self
@@ -509,18 +521,37 @@ extension BeamFileSources: PHPickerViewControllerDelegate {
     pendingPicker = nil
     picker.dismiss(animated: true) {
       guard let result = result else { return }
-      guard let selection = selections.first else {
+      guard !selections.isEmpty else {
         result([])
         return
       }
       self.worker.async {
-        if let id = selection.assetIdentifier,
-           self.photoPermissionLabel(self.photoAuthorization) != nil,
-           let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject {
-          self.stagePhoto(asset, allowNetwork: true, multiple: true, result: result)
-        } else {
-          self.stagePickerItem(selection.itemProvider, result: result)
+        var rows: [[String: Any]] = []
+        func stageNext(_ index: Int) {
+          guard index < selections.count else {
+            self.finish(result, value: rows)
+            return
+          }
+          let selection = selections[index]
+          let completed: FlutterResult = { value in
+            self.worker.async {
+              if let staged = value as? [[String: Any]] {
+                rows.append(contentsOf: staged)
+              } else {
+                rows.append(["error": (value as? FlutterError)?.code ?? BeamSourceError.unavailable.rawValue])
+              }
+              stageNext(index + 1)
+            }
+          }
+          if let id = selection.assetIdentifier,
+             self.photoPermissionLabel(self.photoAuthorization) != nil,
+             let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject {
+            self.stagePhoto(asset, allowNetwork: true, multiple: true, result: completed)
+          } else {
+            self.stagePickerItem(selection.itemProvider, result: completed)
+          }
         }
+        stageNext(0)
       }
     }
   }
@@ -543,15 +574,17 @@ extension BeamFileSources: PHPickerViewControllerDelegate {
       let name = provider.suggestedName.map { ($0 as NSString).lastPathComponent } ?? url.lastPathComponent
       let fileExtension = url.pathExtension.isEmpty ? type.preferredFilenameExtension : url.pathExtension
       let filename = fileExtension.map { (name as NSString).deletingPathExtension + "." + $0 } ?? name
-      let destination = self.stagingURL(for: filename)
+      var destination: URL?
       do {
+        let stagedURL = try self.stagingURL(for: filename)
+        destination = stagedURL
         // The item provider removes its temporary file as soon as this callback returns.
         let values = try url.resourceValues(forKeys: [.contentModificationDateKey])
-        try self.fileManager.copyItem(at: url, to: destination)
-        let file = self.stagedFile(destination, name: filename, modified: values.contentModificationDate)
+        try self.fileManager.copyItem(at: url, to: stagedURL)
+        let file = self.stagedFile(stagedURL, name: filename, modified: values.contentModificationDate)
         self.finish(result, value: [file])
       } catch {
-        try? self.fileManager.removeItem(at: destination)
+        if let destination = destination { try? self.fileManager.removeItem(at: destination) }
         self.finish(result, failure: error)
       }
     }

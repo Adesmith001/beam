@@ -4,6 +4,7 @@ import 'package:device_apps/device_apps.dart';
 import 'package:flutter/foundation.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/util/native/android_content_size.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/rust/api/metadata.dart';
@@ -65,10 +66,12 @@ class CrossFileConverters {
   }
 
   static Future<CrossFile> convertFileInfo(android_channel.FileInfo file) async {
+    if (!file.isAvailable || file.name.trim().isEmpty) throw StateError('The selected Android file is unavailable');
+    final size = file.size < 0 ? await resolveAndroidContentSize(Uri.parse(file.uri)) : file.size;
     return CrossFile(
       name: file.name,
       fileType: file.name.guessFileType(),
-      size: file.size,
+      size: size,
       thumbnail: null,
       asset: null,
       path: file.uri,

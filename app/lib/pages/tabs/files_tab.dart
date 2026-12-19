@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/beam_file_index.dart';
+import 'package:localsend_app/model/beam_file_source.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/beam_file_browser_page.dart';
 import 'package:localsend_app/pages/beam_file_search_page.dart';
@@ -12,10 +14,12 @@ import 'package:localsend_app/pages/selected_files_page.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/native/android_beam_file_source.dart';
 import 'package:localsend_app/util/native/app_owned_file_source.dart';
+import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:localsend_app/util/native/ios_beam_file_source.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/beam_glass_panel.dart';
+import 'package:localsend_app/widget/dialogs/loading_dialog.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:path/path.dart' as path;
@@ -63,7 +67,7 @@ class FilesTab extends StatelessWidget {
 
   Future<void> _searchFiles(BuildContext context) async {
     try {
-      final documents = await getApplicationDocumentsDirectory();
+      final documents = await getBeamAppFilesDirectory();
       final support = await getApplicationSupportDirectory();
       final sources = <BeamFileIndexSource>[
         BeamFileIndexSource(id: 'beam', label: t.beam.appFiles, source: AppOwnedFileSource(documents)),
@@ -81,7 +85,7 @@ class FilesTab extends StatelessWidget {
             sources.add(BeamFileIndexSource(id: 'android-${kind.name}', label: label, source: androidBeamMedia(kind), category: category));
           }
         }
-      } else {
+      } else if (checkPlatform([TargetPlatform.iOS])) {
         sources.add(BeamFileIndexSource(id: 'ios-folders', label: t.beam.connectedFolders, source: iosBeamDocuments));
         final photos = await iosBeamPhotoLibraryIfAuthorized();
         if (photos != null) {
@@ -100,7 +104,7 @@ class FilesTab extends StatelessWidget {
 
   Future<void> _browseAppFiles(BuildContext context) async {
     try {
-      final source = AppOwnedFileSource(await getApplicationDocumentsDirectory());
+      final source = AppOwnedFileSource(await getBeamAppFilesDirectory());
       if (!context.mounted) {
         return;
       }
@@ -213,14 +217,45 @@ class FilesTab extends StatelessWidget {
 
   Future<void> _pickIosFiles(BuildContext context) async {
     try {
-      final files = await pickIosBeamDocuments();
+      if (!await _confirmIosPicker(context, t.sendTab.picker.file) || !context.mounted) return;
+      final selection = await _withIosPickerProgress(context, pickIosBeamDocuments);
       if (context.mounted) {
-        await _addFiles(context, files);
+        await _addFiles(context, selection.files);
+        if (selection.failures > 0 && context.mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.fileUnavailable)));
+        }
+      } else {
+        await discardPreparedFiles(iosBeamDocuments, selection.files);
       }
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(_iosErrorLabel(error) ?? t.beam.fileUnavailable)));
       }
+    }
+  }
+
+  Future<bool> _confirmIosPicker(BuildContext context, String title) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(title),
+          content: Text(t.beam.pickerMayDownload),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(t.general.cancel)),
+            FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.general.continueStr)),
+          ],
+        ),
+      ) ==
+      true;
+
+  Future<T> _withIosPickerProgress<T>(BuildContext context, Future<T> Function() pick) async {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<void>(context: context, builder: (_) => const LoadingDialog(), barrierDismissible: false);
+    unawaited(navigator.push(route));
+    try {
+      return await pick();
+    } finally {
+      if (route.isActive) navigator.removeRoute(route);
     }
   }
 
@@ -264,21 +299,16 @@ class FilesTab extends StatelessWidget {
             );
           }
         case _IosMediaAction.pick:
-          final confirmed = await showDialog<bool>(
-            context: context,
-            builder: (dialogContext) => AlertDialog(
-              title: Text(t.beam.choosePhotosAndVideos),
-              content: Text(t.beam.pickerMayDownload),
-              actions: [
-                TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(t.general.cancel)),
-                FilledButton(onPressed: () => Navigator.of(dialogContext).pop(true), child: Text(t.general.continueStr)),
-              ],
-            ),
-          );
-          if (confirmed == true && context.mounted) {
-            final files = await pickIosBeamPhotos();
+          final confirmed = await _confirmIosPicker(context, t.beam.choosePhotosAndVideos);
+          if (confirmed && context.mounted) {
+            final selection = await _withIosPickerProgress(context, pickIosBeamPhotos);
             if (context.mounted) {
-              await _addFiles(context, files);
+              await _addFiles(context, selection.files);
+              if (selection.failures > 0 && context.mounted) {
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.fileUnavailable)));
+              }
+            } else {
+              await discardPreparedFiles(iosBeamDocuments, selection.files);
             }
           }
         case _IosMediaAction.manageAccess:
@@ -321,20 +351,18 @@ class FilesTab extends StatelessWidget {
           BeamGlassPanel(
             child: Column(
               children: [
-                if (checkPlatformCanReceiveShareIntent())
-                  ListTile(
-                    leading: Icon(Icons.search, color: colors.primary),
-                    title: Text(t.beam.searchFiles),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async => _searchFiles(context),
-                  ),
-                if (checkPlatformCanReceiveShareIntent())
-                  ListTile(
-                    leading: Icon(Icons.folder_copy_outlined, color: colors.primary),
-                    title: Text(t.beam.appFiles),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async => _browseAppFiles(context),
-                  ),
+                ListTile(
+                  leading: Icon(Icons.search, color: colors.primary),
+                  title: Text(t.beam.searchFiles),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async => _searchFiles(context),
+                ),
+                ListTile(
+                  leading: Icon(Icons.folder_copy_outlined, color: colors.primary),
+                  title: Text(t.beam.appFiles),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async => _browseAppFiles(context),
+                ),
                 if (isAndroid || isIos)
                   ListTile(
                     leading: Icon(Icons.folder_open, color: colors.primary),

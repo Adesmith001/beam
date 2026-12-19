@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
@@ -658,27 +659,26 @@ class ReceiveController {
     try {
       var directBytes = 0;
       var galleryBytes = 0;
-      var checkpointBytes = 0;
+      final checkpointFiles = <ReceiveCheckpointFile>[];
       for (final id in selected.keys) {
         final file = session.files[id]?.file;
         if (file == null) {
           continue;
         }
-        checkpointBytes += file.size;
+        checkpointFiles.add((id: file.id, size: file.size, hash: file.hash));
         if (session.saveToGallery && (file.fileType == FileType.image || file.fileType == FileType.video)) {
           galleryBytes += file.size;
         } else {
           directBytes += file.size;
         }
       }
-      if (session.cacheDirectory == session.destinationDirectory) {
-        directBytes += galleryBytes;
-        galleryBytes = 0;
-      }
-      final capacities = await Future.wait([
-        if (directBytes > 0) _canStore(session.destinationDirectory, directBytes),
-        if (galleryBytes > 0) _canStore(session.cacheDirectory, galleryBytes),
-        if (session.beamTransferId != null && checkpointBytes > 0) _canStore(await getBeamCheckpointDirectory(), checkpointBytes),
+      final transferId = session.beamTransferId;
+      final checkpointDirectory = transferId == null ? null : await getBeamCheckpointDirectory();
+      final checkpointBytes = transferId == null ? 0 : await additionalCheckpointBytes(Directory(checkpointDirectory!), transferId, checkpointFiles);
+      final fits = await receiveStorageFits([
+        ReceiveStorageRequirement(session.destinationDirectory, directBytes),
+        ReceiveStorageRequirement(session.cacheDirectory, galleryBytes),
+        if (checkpointDirectory != null) ReceiveStorageRequirement(checkpointDirectory, checkpointBytes),
       ]);
       final current = server.getStateOrNull()?.session;
       if (current == null ||
@@ -688,7 +688,7 @@ class ReceiveController {
           current.saveToGallery != session.saveToGallery) {
         return false;
       }
-      if (capacities.contains(false)) {
+      if (!fits) {
         final context = Routerino.context;
         if (context.mounted) {
           ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.receiveStorageFull)));
@@ -701,11 +701,6 @@ class ReceiveController {
         _checkingStorageForSession = null;
       }
     }
-  }
-
-  Future<bool> _canStore(String path, int bytes) async {
-    final available = await getAvailableReceiveBytes(path);
-    return available == null || available >= bytes;
   }
 
   HttpServerReceiveConfig _buildReceiveConfig(ReceiveSessionState session, Map<String, String> fileNameMap, String? checkpointDirectory) {

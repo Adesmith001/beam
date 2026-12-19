@@ -1,10 +1,11 @@
-import 'dart:convert' show jsonDecode, utf8;
+import 'dart:convert' show jsonDecode, jsonEncode, utf8;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:localsend_app/model/beam_folder_selection.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
-import 'package:localsend_app/util/native/cache_helper.dart';
+import 'package:localsend_app/util/native/android_content_size.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/send_ignore.dart';
@@ -26,14 +27,20 @@ const _uuid = Uuid();
 /// Manages files selected for sending.
 /// Will stay alive even after a session has been completed to send the same files to another device.
 final selectionPreferencesProvider = Provider<SharedPreferences?>((ref) => null);
-const _basketKey = 'beam.sendingBasket';
+const selectionBasketKey = 'beam.sendingBasket';
 Future<void> _basketSaveQueue = Future.value();
 
 (String, String)? _selectionIdentity(CrossFile file) {
   final assetId = file.asset?.id ?? SendRecoveryStore.assetIdFromPath(file.path);
-  if (assetId != null) return ('asset', assetId);
-  final path = file.path;
-  return path == null || path.isEmpty ? null : ('path', path);
+  final source = file.path;
+  final identity = assetId != null
+      ? ('asset', assetId)
+      : source == null || source.isEmpty
+      ? null
+      : ('path', source);
+  if (identity == null) return null;
+  // A source can appear both on its own and under one or more folder paths.
+  return file.name.contains('/') ? ('folder', jsonEncode([identity.$1, identity.$2, file.name])) : identity;
 }
 
 /// Refena dispatches provider change callbacks only with an attached observer.
@@ -54,7 +61,7 @@ final selectedSendingFilesProvider = ReduxProvider<SelectedSendingFilesNotifier,
 
 Future<void> _saveBasket(SharedPreferences preferences, List<CrossFile> files) async {
   try {
-    await preferences.setStringList(_basketKey, [
+    await preferences.setStringList(selectionBasketKey, [
       for (final file in files)
         if (file.asset != null || file.path != null || file.fileType == FileType.text)
           file.copyWith(asset: null, path: file.asset == null ? file.path : SendRecoveryStore.assetPath(file.asset!.id), thumbnail: null).serialize(),
@@ -72,7 +79,7 @@ class SelectedSendingFilesNotifier extends ReduxNotifier<List<CrossFile>> {
   @override
   List<CrossFile> init() {
     final files = <CrossFile>[];
-    for (final saved in preferences?.getStringList(_basketKey) ?? const <String>[]) {
+    for (final saved in preferences?.getStringList(selectionBasketKey) ?? const <String>[]) {
       try {
         final file = CrossFileMapper.deserialize(saved);
         final path = file.path;
@@ -219,11 +226,40 @@ class AddFilesAction<T> extends AsyncReduxAction<SelectedSendingFilesNotifier, L
   }
 }
 
+/// Adds readable files while counting items that could not be imported.
+class AddFilesBestEffortAction<T> extends AsyncReduxActionWithResult<SelectedSendingFilesNotifier, List<CrossFile>, int> {
+  final Iterable<T> files;
+  final Future<CrossFile> Function(T) converter;
+  final void Function(Object error, StackTrace stackTrace) onError;
+
+  AddFilesBestEffortAction({required this.files, required this.converter, required this.onError});
+
+  @override
+  Future<(List<CrossFile>, int)> reduce() async {
+    final added = <CrossFile>[];
+    final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
+    var failures = 0;
+    for (final item in files) {
+      try {
+        final file = await converter(item);
+        final key = _selectionIdentity(file);
+        if (key == null || selected.add(key)) added.add(file);
+      } catch (error, stackTrace) {
+        failures++;
+        onError(error, stackTrace);
+      }
+    }
+    return (List<CrossFile>.unmodifiable([...state, ...added]), failures);
+  }
+}
+
 /// Adds files inside the directory recursively.
 class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final String directoryPath;
+  final void Function(String path)? onSkippedLink;
+  final void Function(String path)? onEmptyFolder;
 
-  AddDirectoryAction(this.directoryPath);
+  AddDirectoryAction(this.directoryPath, {this.onSkippedLink, this.onEmptyFolder});
 
   @override
   Future<List<CrossFile>> reduce() async {
@@ -231,9 +267,26 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
     final newFiles = <CrossFile>[];
     final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
     final directoryName = p.basename(directoryPath);
+    if (!isTransferableFolderComponent(directoryName)) throw const FormatException('Invalid folder name');
+    final names = <String>{};
+    final root = p.normalize(p.absolute(directoryPath));
+    final directories = <String>{root};
+    final nonEmpty = <String>{};
     final sendIgnore = SendIgnore();
     await for (final entity in Directory(directoryPath).list(recursive: true, followLinks: false)) {
+      if (entity is File || entity is Directory) {
+        final relative = p.relative(entity.path, from: directoryPath).replaceAll('\\', '/');
+        if (!relative.split('/').every(isTransferableFolderComponent) || !names.add(relative.toLowerCase())) {
+          throw const FormatException('Invalid or conflicting folder entry name');
+        }
+      }
       if (entity is File) {
+        var parent = p.normalize(p.absolute(p.dirname(entity.path)));
+        while (parent == root || p.isWithin(root, parent)) {
+          nonEmpty.add(parent);
+          if (parent == root) break;
+          parent = p.dirname(parent);
+        }
         final innerRelative = p.relative(entity.path, from: directoryPath).replaceAll('\\', '/');
         final relative = '$directoryName/$innerRelative';
         if (sendIgnore.isIgnoreFile(p.basename(entity.path))) {
@@ -263,10 +316,18 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
           lastAccessed: metadata?.accessed,
         );
 
-        if (selected.add(('path', entity.path))) {
+        final key = _selectionIdentity(file);
+        if (key == null || selected.add(key)) {
           newFiles.add(file);
         }
+      } else if (entity is Directory) {
+        directories.add(p.normalize(p.absolute(entity.path)));
+      } else if (entity is Link) {
+        onSkippedLink?.call(entity.path);
       }
+    }
+    for (final directory in directories.difference(nonEmpty)) {
+      onEmptyFolder?.call(directory);
     }
 
     return List.unmodifiable([
@@ -279,43 +340,71 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
 /// A special [AddDirectoryAction] specifically for Android.
 class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final android_channel.PickDirectoryResult result;
+  final void Function()? onEmptyFolder;
 
-  AddAndroidDirectoryAction(this.result);
+  AddAndroidDirectoryAction(this.result, {this.onEmptyFolder});
 
   @override
   Future<List<CrossFile>> reduce() async {
     final newFiles = <CrossFile>[];
     final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
     _logger.info('Reading files in ${result.directoryUri}');
-
     final basePath = ContentUriHelper.getPathFromTreeUri(result.directoryUri);
     if (basePath == null) {
-      _logger.warning('Could not get base path from ${result.directoryUri}');
-      return state;
+      throw const FormatException('Cannot determine the selected folder path');
     }
     final folderName = ContentUriHelper.getEntityNameFromPath(basePath);
     if (folderName == null) {
-      _logger.warning('Could not get folder name from $basePath');
-      return state;
+      throw const FormatException('Cannot determine the selected folder name');
     }
+    if (result.files.isEmpty || result.hasEmptyFolders) onEmptyFolder?.call();
+    final names = <String, String>{};
+    final directoryNames = <String, String>{};
+    String? nativeRoot;
 
     for (final file in result.files) {
-      final relative = ContentUriHelper.guessRelativePathFromPickedFileContentUri(
-        folderContentUri: result.directoryUri,
-        basePath: basePath,
-        folderName: folderName,
-        uri: file.uri,
-      );
+      if (!file.isAvailable) throw const FormatException('A folder entry is unavailable');
+      final nativePath = file.relativePath;
+      if (nativePath == null && !isTransferableFolderComponent(folderName)) throw const FormatException('Invalid folder name');
+      final relative =
+          nativePath ??
+          ContentUriHelper.guessRelativePathFromPickedFileContentUri(
+            folderContentUri: result.directoryUri,
+            basePath: basePath,
+            folderName: folderName,
+            uri: file.uri,
+          );
       if (relative == null) {
-        _logger.warning('Could not get relative path from ${file.uri}');
-        continue;
+        throw const FormatException('Cannot determine a folder entry path');
       }
+      final components = relative.split('/');
+      if (components.length < 2 || !components.every(isTransferableFolderComponent)) throw const FormatException('Invalid folder entry name');
+      if (nativePath != null) {
+        if (!file.uri.startsWith('${result.directoryUri}/document/') || components.last != file.name) {
+          throw const FormatException('Invalid folder entry');
+        }
+        nativeRoot ??= components.first;
+        if (nativeRoot != components.first) throw const FormatException('Conflicting folder roots');
+      }
+      var separator = relative.indexOf('/');
+      while (separator >= 0) {
+        final directory = relative.substring(0, separator);
+        final key = directory.toLowerCase();
+        final previousDirectory = directoryNames[key];
+        if (previousDirectory != null && previousDirectory != directory) throw const FormatException('Conflicting folder names');
+        directoryNames[key] = directory;
+        separator = relative.indexOf('/', separator + 1);
+      }
+      final previous = names[relative.toLowerCase()];
+      if (previous != null && previous != file.uri) throw const FormatException('Conflicting folder entry names');
+      names[relative.toLowerCase()] = file.uri;
       _logger.info('Add file $relative (${file.uri})');
 
+      final size = file.size < 0 ? await resolveAndroidContentSize(Uri.parse(file.uri)) : file.size;
       final crossFile = CrossFile(
         name: relative,
         fileType: file.name.guessFileType(),
-        size: file.size,
+        size: size,
         thumbnail: null,
         asset: null,
         path: file.uri,
@@ -325,11 +414,19 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
         lastAccessed: null,
       );
 
-      if (selected.add(('path', file.uri))) {
+      final key = _selectionIdentity(crossFile);
+      if (key == null || selected.add(key)) {
         newFiles.add(crossFile);
       }
     }
 
+    for (final name in names.keys) {
+      var separator = name.indexOf('/');
+      while (separator >= 0) {
+        if (names.containsKey(name.substring(0, separator))) throw const FormatException('File conflicts with a folder');
+        separator = name.indexOf('/', separator + 1);
+      }
+    }
     return List.unmodifiable([
       ...state,
       ...newFiles,
@@ -337,8 +434,8 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
   }
 }
 
-/// Removes a file at the given [index].
-class RemoveSelectedFileAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> with GlobalActions {
+/// Removes a file from the basket; active transfers may still need its bytes.
+class RemoveSelectedFileAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final int index;
 
   RemoveSelectedFileAction(this.index);
@@ -347,21 +444,18 @@ class RemoveSelectedFileAction extends ReduxAction<SelectedSendingFilesNotifier,
   List<CrossFile> reduce() {
     return List<CrossFile>.unmodifiable([...state]..removeAt(index));
   }
-
-  @override
-  void after() {
-    if (state.isEmpty) {
-      global.dispatchAsync(ClearCacheAction()); // ignore: discarded_futures
-    }
-  }
 }
 
 /// Loads the selection from the arguments of the app start.
 /// Returns `true` if files were added.
 class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSendingFilesNotifier, List<CrossFile>, bool> {
   final List<String> args;
+  final void Function(Object, StackTrace)? onShareError;
+  final void Function()? onEmptyFolder;
+  final Future<CrossFile> Function(SharedAttachment)? sharedAttachmentConverter;
+  final Future<CrossFile> Function(File)? fileConverter;
 
-  LoadSelectionFromArgsAction(this.args);
+  LoadSelectionFromArgsAction(this.args, {this.onShareError, this.onEmptyFolder, this.sharedAttachmentConverter, this.fileConverter});
 
   @override
   Future<(List<CrossFile>, bool)> reduce() async {
@@ -379,19 +473,30 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
       }
       if (nextShare) {
         nextShare = false;
-        final json = jsonDecode(arg);
-        final SharedMedia payload = SharedMedia.decode(json);
+        final previousCount = state.length;
+        final SharedMedia payload;
+        try {
+          payload = SharedMedia.decode(jsonDecode(arg));
+        } catch (error, stackTrace) {
+          _logger.warning('Could not decode shared content', error, stackTrace);
+          onShareError?.call(error, stackTrace);
+          continue;
+        }
         final message = payload.content;
         if (message != null && message.trim().isNotEmpty) {
           dispatch(AddMessageAction(message: message));
         }
-        await dispatchAsync(
-          AddFilesAction(
+        await dispatchAsyncTakeResult(
+          AddFilesBestEffortAction(
             files: payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[],
-            converter: CrossFileConverters.convertSharedAttachment,
+            converter: sharedAttachmentConverter ?? CrossFileConverters.convertSharedAttachment,
+            onError: (error, stackTrace) {
+              _logger.warning('Could not import shared attachment', error, stackTrace);
+              onShareError?.call(error, stackTrace);
+            },
           ),
         );
-        filesAdded = true;
+        filesAdded = filesAdded || state.length > previousCount;
         continue;
       }
       if (nextText) {
@@ -409,17 +514,30 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
       final file = File(arg);
       final directory = Directory(arg);
 
-      if (file.existsSync()) {
-        await dispatchAsync(
-          AddFilesAction(
-            files: [file],
-            converter: CrossFileConverters.convertFile,
-          ),
-        );
-        filesAdded = true;
-      } else if (directory.existsSync()) {
-        await dispatchAsync(AddDirectoryAction(arg));
-        filesAdded = true;
+      try {
+        final previousCount = state.length;
+        if (file.existsSync()) {
+          await dispatchAsync(
+            AddFilesAction(
+              files: [file],
+              converter: fileConverter ?? CrossFileConverters.convertFile,
+            ),
+          );
+        } else if (directory.existsSync()) {
+          await dispatchAsync(
+            AddDirectoryAction(
+              arg,
+              onSkippedLink: (path) => onShareError?.call(FileSystemException('Symbolic link skipped', path), StackTrace.current),
+              onEmptyFolder: (_) => onEmptyFolder?.call(),
+            ),
+          );
+        } else {
+          throw FileSystemException('File or folder is unavailable', arg);
+        }
+        filesAdded = filesAdded || state.length > previousCount;
+      } catch (error, stackTrace) {
+        _logger.warning('Could not import launch item', error, stackTrace);
+        onShareError?.call(error, stackTrace);
       }
     }
 
@@ -427,15 +545,10 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
   }
 }
 
-/// Removes all files from the list.
-class ClearSelectionAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> with GlobalActions {
+/// Clears the basket without deleting files that transfers may still reference.
+class ClearSelectionAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   @override
   List<CrossFile> reduce() {
     return const [];
-  }
-
-  @override
-  void after() {
-    global.dispatchAsync(ClearCacheAction()); // ignore: discarded_futures
   }
 }

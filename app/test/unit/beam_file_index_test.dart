@@ -102,9 +102,10 @@ void main() {
     expect(index.search('trip'), hasLength(2));
 
     documents.entries.remove('folder');
-    await index.refresh(configs).drain<void>();
+    final partial = await index.refresh(configs).last;
     expect(index.search('field'), isEmpty);
     expect(index.search('trip').single.sourceId, 'photos');
+    expect(partial.unavailableSources, {'documents'});
 
     documents.entries.clear();
     final progress = await index.refresh([_config('documents', documents)]).last;

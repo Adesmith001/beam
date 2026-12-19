@@ -28,3 +28,19 @@ abstract interface class BeamFileSource {
   /// Supplies the existing transport with a path, a provider handle, or a staged file.
   Future<CrossFile> prepareSend(BeamFileEntry entry);
 }
+
+/// Sources that create disposable copies can remove them when preparation fails.
+abstract interface class BeamPreparedFileCleanup {
+  Future<void> discardPreparedFile(CrossFile file);
+}
+
+Future<void> discardPreparedFiles(BeamFileSource source, Iterable<CrossFile> files) async {
+  if (source is! BeamPreparedFileCleanup) return;
+  for (final file in files) {
+    try {
+      await (source as BeamPreparedFileCleanup).discardPreparedFile(file);
+    } catch (_) {
+      // Preserve the original preparation error if cleanup fails.
+    }
+  }
+}

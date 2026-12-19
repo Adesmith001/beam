@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/beam_file_source.dart';
+import 'package:localsend_app/model/beam_folder_selection.dart';
 import 'package:localsend_app/util/native/ios_beam_file_source.dart';
 
 void main() {
@@ -11,6 +12,45 @@ void main() {
   final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  test('discarding an iOS preparation removes only Beam temporary files', () async {
+    final root = await Directory.systemTemp.createTemp('beam-ios-cleanup-');
+    addTearDown(() => root.delete(recursive: true));
+    final staged = await File('${root.path}/beam-123.txt').writeAsString('staged');
+    final unrelated = await File('${root.path}/other.txt').writeAsString('keep');
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    messenger.setMockMethodCallHandler(paths, (_) async => root.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'stageDocument');
+      return {'name': 'staged.txt', 'path': staged.path};
+    });
+    const source = IosBeamDocumentSource();
+    final prepared = await source.prepareSend(const BeamFileEntry(id: 'doc', name: 'staged.txt', isDirectory: false));
+    await source.discardPreparedFile(prepared.copyWith(path: unrelated.path));
+    expect(await unrelated.exists(), isTrue);
+    await source.discardPreparedFile(prepared);
+    expect(await staged.exists(), isFalse);
+  });
+
+  test('durable iOS staged files can be discarded without touching other support files', () async {
+    final root = await Directory.systemTemp.createTemp('beam-ios-support-');
+    addTearDown(() => root.delete(recursive: true));
+    final temporary = await Directory('${root.path}/temp').create();
+    final staging = await Directory('${root.path}/beam-ios-staging').create();
+    final staged = await File('${staging.path}/beam-123.txt').writeAsString('staged');
+    final unrelated = await File('${root.path}/beam-other.txt').writeAsString('keep');
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    messenger.setMockMethodCallHandler(paths, (call) async => call.method == 'getTemporaryDirectory' ? temporary.path : root.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+    messenger.setMockMethodCallHandler(channel, (_) async => {'name': 'staged.txt', 'path': staged.path});
+    const source = IosBeamDocumentSource();
+    final prepared = await source.prepareSend(const BeamFileEntry(id: 'doc', name: 'staged.txt', isDirectory: false));
+    await source.discardPreparedFile(prepared.copyWith(path: unrelated.path));
+    expect(await unrelated.exists(), isTrue);
+    await source.discardPreparedFile(prepared);
+    expect(await staged.exists(), isFalse);
+  });
 
   test('search obtains existing limited Photos access without calling the permission prompt', () async {
     String? permission;
@@ -25,6 +65,28 @@ void main() {
     expect((await iosBeamPhotoLibraryIfAuthorized())?.isLimited, isTrue);
     permission = 'authorized';
     expect((await iosBeamPhotoLibraryIfAuthorized())?.isLimited, isFalse);
+  });
+
+  test('iOS pickers retain readable files and report failed selections', () async {
+    final root = await Directory.systemTemp.createTemp('beam-ios-pick-');
+    addTearDown(() => root.delete(recursive: true));
+    final first = await File('${root.path}/first.jpg').writeAsBytes([1, 2]);
+    final second = await File('${root.path}/second.mov').writeAsBytes([3, 4, 5]);
+    for (final method in ['pickPhotos', 'pickDocuments']) {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, method);
+        return [
+          {'name': 'first.jpg', 'path': first.path},
+          {'error': 'unavailable'},
+          {'name': 'missing.jpg', 'path': '${root.path}/missing.jpg'},
+          {'name': 'second.mov', 'path': second.path},
+        ];
+      });
+      final result = await (method == 'pickPhotos' ? pickIosBeamPhotos() : pickIosBeamDocuments());
+      expect(result.files.map((file) => file.name), ['first.jpg', 'second.mov']);
+      expect(result.files.map((file) => file.size), [2, 3]);
+      expect(result.failures, 2);
+    }
   });
 
   test('loads local thumbnail bytes only when requested', () async {
@@ -82,6 +144,24 @@ void main() {
     expect(file.name, 'Report.pdf');
     expect(file.size, 3);
     expect(file.path, staged.path);
+  });
+
+  test('hidden documents remain visible and unavailable links prevent a partial folder selection', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'listDocuments');
+      return [
+        {'id': 'folder/link', 'name': 'link', 'isDirectory': false, 'reason': 'unavailable'},
+        {'id': 'folder/.notes', 'name': '.notes', 'isDirectory': false, 'size': 4},
+      ];
+    });
+    final entries = await iosBeamDocuments.list(directoryId: 'folder');
+    expect(entries.map((entry) => entry.name), ['link', '.notes']);
+    expect(entries.first.isAvailable, isFalse);
+    expect(entries.last.isAvailable, isTrue);
+    await expectLater(
+      prepareBeamFolder(iosBeamDocuments, const BeamFileEntry(id: 'folder', name: 'Folder', isDirectory: true)),
+      throwsFormatException,
+    );
   });
 
   test('marks unsupported and discovered cloud-only originals unavailable', () async {

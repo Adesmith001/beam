@@ -15,6 +15,7 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.Settings
+import android.system.Os
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -25,6 +26,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.Executors
 
 
 private const val CHANNEL = "org.localsend.localsend_app/localsend"
@@ -36,6 +38,7 @@ private const val REQUEST_CODE_LOCAL_NETWORK = 4
 // Not available as a constant in compileSdk 36.
 private const val PERMISSION_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 private const val API_LEVEL_ANDROID_17 = 37
+private val pickerQueries = Executors.newSingleThreadExecutor()
 
 class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
@@ -103,18 +106,15 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "pickDirectory" -> {
-                    pendingResult = result
-                    openDirectoryPicker(onlyPath = false)
+                    launchPicker(result) { openDirectoryPicker(onlyPath = false) }
                 }
 
                 "pickFiles" -> {
-                    pendingResult = result
-                    openFilePicker()
+                    launchPicker(result) { openFilePicker() }
                 }
 
                 "pickDirectoryPath" -> {
-                    pendingResult = result
-                    openDirectoryPicker(onlyPath = true)
+                    launchPicker(result) { openDirectoryPicker(onlyPath = true) }
                 }
 
                 "createDirectory" -> handleCreateDirectory(call, result)
@@ -160,6 +160,20 @@ class MainActivity : FlutterActivity() {
                     val path = call.argument<String>("path")
                     val bytes = path?.let { runCatching { StatFs(it).availableBytes }.getOrNull() }
                     result.success(bytes)
+                }
+
+                "receiveStorageInfo" -> {
+                    val path = call.argument<String>("path")
+                    val info = path?.let {
+                        runCatching {
+                            // Emulated external storage is backed by the internal data volume,
+                            // even though its FUSE mount has a different device number.
+                            val emulated = runCatching { Environment.isExternalStorageEmulated(File(it)) }.getOrDefault(false)
+                            val volumePath = if (emulated) Environment.getDataDirectory().path else it
+                            mapOf("available" to StatFs(it).availableBytes, "volume" to Os.stat(volumePath).st_dev.toString())
+                        }.getOrNull()
+                    }
+                    result.success(info)
                 }
 
                 "requestLocalNetworkPermission" -> {
@@ -383,6 +397,36 @@ class MainActivity : FlutterActivity() {
         startActivityForResult(intent, REQUEST_CODE_PICK_FILE)
     }
 
+    private fun launchPicker(result: MethodChannel.Result, launch: () -> Unit) {
+        if (pendingResult != null) {
+            result.error("PICKER_BUSY", "A file picker is already open", null)
+            return
+        }
+        pendingResult = result
+        try {
+            launch()
+        } catch (e: Exception) {
+            pendingResult = null
+            result.error("PICKER_FAILED", "Failed to open the file picker", null)
+        }
+    }
+
+    private fun runPickerQuery(code: String, message: String, query: () -> Any) {
+        val result = pendingResult ?: return
+        pickerQueries.execute {
+            val outcome = runCatching(query)
+            runOnUiThread {
+                if (pendingResult === result) {
+                    pendingResult = null
+                    outcome.fold(
+                        onSuccess = { result.success(it) },
+                        onFailure = { result.error(code, message, null) },
+                    )
+                }
+            }
+        }
+    }
+
     @SuppressLint("WrongConstant")
     @Override
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -407,13 +451,18 @@ class MainActivity : FlutterActivity() {
                 val takeFlags: Int =
                     data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 if (uri != null) {
-                    contentResolver.takePersistableUriPermission(uri, takeFlags)
-
-                    val files = mutableListOf<FileInfo>()
-                    listFiles(uri, files)
-                    val resultData = PickDirectoryResult(uri.toString(), files)
-                    pendingResult?.success(resultData.toMap())
-                    pendingResult = null
+                    runPickerQuery("DIRECTORY_READ_FAILED", "Failed to read the selected directory") {
+                        contentResolver.takePersistableUriPermission(uri, takeFlags)
+                        val rootUri = FastDocumentFile.fromTreeUri(this, uri).uri
+                        val root = FastDocumentFile.fromDocumentUri(this, rootUri, throwOnError = true)
+                            ?: throw IllegalStateException("Selected folder is unavailable")
+                        if (!root.isDirectory || root.name.isBlank() || root.name.contains('/') || root.name.contains('\\')) {
+                            throw IllegalStateException("Selected folder has an invalid name")
+                        }
+                        val files = mutableListOf<FileInfo>()
+                        val hasEmptyFolders = listFiles(uri, root.name, files, mutableSetOf(), 0)
+                        PickDirectoryResult(uri.toString(), files, hasEmptyFolders).toMap()
+                    }
                 } else {
                     pendingResult?.error("Error", "Failed to access directory", null)
                     pendingResult = null
@@ -425,9 +474,10 @@ class MainActivity : FlutterActivity() {
                 val takeFlags: Int =
                     data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 if (uri != null) {
-                    contentResolver.takePersistableUriPermission(uri, takeFlags)
-                    pendingResult?.success(uri.toString())
-                    pendingResult = null
+                    runPickerQuery("DIRECTORY_READ_FAILED", "Failed to access the selected directory") {
+                        contentResolver.takePersistableUriPermission(uri, takeFlags)
+                        uri.toString()
+                    }
                 } else {
                     pendingResult?.error("Error", "Failed to access directory", null)
                     pendingResult = null
@@ -448,6 +498,7 @@ class MainActivity : FlutterActivity() {
                     data.data != null -> listOf(data.data!!)
                     else -> {
                         pendingResult?.error("Error", "Failed to access file", null)
+                        pendingResult = null
                         return
                     }
                 }
@@ -455,48 +506,59 @@ class MainActivity : FlutterActivity() {
                 val takeFlags: Int =
                     data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
 
-                val resultList = mutableListOf<FileInfo>()
-                for (uri in uriList) {
-                    contentResolver.takePersistableUriPermission(uri, takeFlags)
-                    val documentFile = FastDocumentFile.fromDocumentUri(this, uri)
-                    if (documentFile == null) {
-                        pendingResult?.error("Error", "Failed to access file", null)
-                        return
+                runPickerQuery("FILE_READ_FAILED", "Failed to read the selected files") {
+                    val resultList = mutableListOf<FileInfo>()
+                    for (uri in uriList) {
+                        val file = try {
+                            contentResolver.takePersistableUriPermission(uri, takeFlags)
+                            val documentFile = FastDocumentFile.fromDocumentUri(this, uri, throwOnError = true)
+                                ?: throw IllegalStateException("Selected file is unavailable")
+                            FileInfo(
+                                name = documentFile.name,
+                                size = documentFile.knownSize ?: -1L,
+                                uri = uri.toString(),
+                                lastModified = documentFile.lastModified?.toRfc3339(),
+                            )
+                        } catch (e: Exception) {
+                            FileInfo(name = "", size = -1L, uri = uri.toString(), lastModified = null, isAvailable = false)
+                        }
+                        resultList.add(file)
                     }
-                    resultList.add(
-                        FileInfo(
-                            name = documentFile.name,
-                            size = documentFile.size,
-                            uri = uri.toString(),
-                            lastModified = documentFile.lastModified?.toRfc3339(),
-                        )
-                    )
+                    resultList.map { it.toMap() }
                 }
-
-                pendingResult?.success(resultList.map { it.toMap() })
-                pendingResult = null
             }
         }
     }
 
-    private fun listFiles(uri: Uri, files: MutableList<FileInfo>) {
+    private fun listFiles(uri: Uri, relativePath: String, files: MutableList<FileInfo>, visited: MutableSet<Uri>, depth: Int): Boolean {
+        if (depth > 64) throw IllegalStateException("Directory nesting exceeds the supported depth")
+        if (!visited.add(uri)) throw IllegalStateException("Directory contains a repeated folder")
         val pickedDir: FastDocumentFile = FastDocumentFile.fromTreeUri(this, uri)
+        val children = pickedDir.listFiles(throwOnError = true)
+        var hasEmptyFolders = children.isEmpty()
 
-        for (file in pickedDir.listFiles()) {
+        for (file in children) {
+            if (file.name.isBlank() || file.name.contains('/') || file.name.contains('\\')) {
+                throw IllegalStateException("Directory contains an invalid name")
+            }
+            val childPath = "$relativePath/${file.name}"
             if (file.isDirectory) {
-                // Recursive call
-                listFiles(file.uri, files)
+                if (listFiles(file.uri, childPath, files, visited, depth + 1)) hasEmptyFolders = true
             } else if (file.isFile) {
                 files.add(
                     FileInfo(
                         name = file.name,
-                        size = file.size,
+                        size = file.knownSize ?: -1L,
                         uri = file.uri.toString(),
                         lastModified = file.lastModified?.toRfc3339(),
+                        relativePath = childPath,
                     ),
                 )
+            } else {
+                throw IllegalStateException("Directory contains an item with an unknown type")
             }
         }
+        return hasEmptyFolders
     }
 
     @SuppressLint("WrongConstant")
@@ -559,11 +621,13 @@ class MainActivity : FlutterActivity() {
 data class PickDirectoryResult(
     val directoryUri: String,
     val files: List<FileInfo>,
+    val hasEmptyFolders: Boolean,
 ) {
     fun toMap(): Map<String, Any> {
         return mapOf(
             "directoryUri" to directoryUri,
-            "files" to files.map { it.toMap() }
+            "files" to files.map { it.toMap() },
+            "hasEmptyFolders" to hasEmptyFolders,
         )
     }
 }
@@ -572,14 +636,18 @@ data class FileInfo(
     val name: String,
     val size: Long,
     val uri: String,
-    val lastModified: String?
+    val lastModified: String?,
+    val relativePath: String? = null,
+    val isAvailable: Boolean = true,
 ) {
     fun toMap(): Map<String, Any?> {
         return mapOf(
             "name" to name,
             "size" to size,
             "uri" to uri,
-            "lastModified" to lastModified
+            "lastModified" to lastModified,
+            "relativePath" to relativePath,
+            "isAvailable" to isAvailable,
         )
     }
 }

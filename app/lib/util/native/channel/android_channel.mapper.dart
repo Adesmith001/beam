@@ -33,17 +33,26 @@ class PickDirectoryResultMapper extends ClassMapperBase<PickDirectoryResult> {
     'files',
     _$files,
   );
+  static bool _$hasEmptyFolders(PickDirectoryResult v) => v.hasEmptyFolders;
+  static const Field<PickDirectoryResult, bool> _f$hasEmptyFolders = Field(
+    'hasEmptyFolders',
+    _$hasEmptyFolders,
+    opt: true,
+    def: false,
+  );
 
   @override
   final MappableFields<PickDirectoryResult> fields = const {
     #directoryUri: _f$directoryUri,
     #files: _f$files,
+    #hasEmptyFolders: _f$hasEmptyFolders,
   };
 
   static PickDirectoryResult _instantiate(DecodingData data) {
     return PickDirectoryResult(
       directoryUri: data.dec(_f$directoryUri),
       files: data.dec(_f$files),
+      hasEmptyFolders: data.dec(_f$hasEmptyFolders),
     );
   }
 
@@ -119,7 +128,7 @@ abstract class PickDirectoryResultCopyWith<
     implements ClassCopyWith<$R, $In, $Out> {
   ListCopyWith<$R, FileInfo, FileInfoCopyWith<$R, FileInfo, FileInfo>>
   get files;
-  $R call({String? directoryUri, List<FileInfo>? files});
+  $R call({String? directoryUri, List<FileInfo>? files, bool? hasEmptyFolders});
   PickDirectoryResultCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -141,16 +150,18 @@ class _PickDirectoryResultCopyWithImpl<$R, $Out>
     (v) => call(files: v),
   );
   @override
-  $R call({String? directoryUri, List<FileInfo>? files}) => $apply(
+  $R call({String? directoryUri, List<FileInfo>? files, bool? hasEmptyFolders}) => $apply(
     FieldCopyWithData({
       if (directoryUri != null) #directoryUri: directoryUri,
       if (files != null) #files: files,
+      if (hasEmptyFolders != null) #hasEmptyFolders: hasEmptyFolders,
     }),
   );
   @override
   PickDirectoryResult $make(CopyWithData data) => PickDirectoryResult(
     directoryUri: data.get(#directoryUri, or: $value.directoryUri),
     files: data.get(#files, or: $value.files),
+    hasEmptyFolders: data.get(#hasEmptyFolders, or: $value.hasEmptyFolders),
   );
 
   @override
@@ -184,6 +195,19 @@ class FileInfoMapper extends ClassMapperBase<FileInfo> {
     'lastModified',
     _$lastModified,
   );
+  static String? _$relativePath(FileInfo v) => v.relativePath;
+  static const Field<FileInfo, String> _f$relativePath = Field(
+    'relativePath',
+    _$relativePath,
+    opt: true,
+  );
+  static bool _$isAvailable(FileInfo v) => v.isAvailable;
+  static const Field<FileInfo, bool> _f$isAvailable = Field(
+    'isAvailable',
+    _$isAvailable,
+    opt: true,
+    def: true,
+  );
 
   @override
   final MappableFields<FileInfo> fields = const {
@@ -191,6 +215,8 @@ class FileInfoMapper extends ClassMapperBase<FileInfo> {
     #size: _f$size,
     #uri: _f$uri,
     #lastModified: _f$lastModified,
+    #relativePath: _f$relativePath,
+    #isAvailable: _f$isAvailable,
   };
 
   static FileInfo _instantiate(DecodingData data) {
@@ -199,6 +225,8 @@ class FileInfoMapper extends ClassMapperBase<FileInfo> {
       size: data.dec(_f$size),
       uri: data.dec(_f$uri),
       lastModified: data.dec(_f$lastModified),
+      relativePath: data.dec(_f$relativePath),
+      isAvailable: data.dec(_f$isAvailable),
     );
   }
 
@@ -259,7 +287,7 @@ extension FileInfoValueCopy<$R, $Out> on ObjectCopyWith<$R, FileInfo, $Out> {
 
 abstract class FileInfoCopyWith<$R, $In extends FileInfo, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({String? name, int? size, String? uri, String? lastModified});
+  $R call({String? name, int? size, String? uri, String? lastModified, String? relativePath, bool? isAvailable});
   FileInfoCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -277,12 +305,16 @@ class _FileInfoCopyWithImpl<$R, $Out>
     int? size,
     String? uri,
     Object? lastModified = $none,
+    Object? relativePath = $none,
+    bool? isAvailable,
   }) => $apply(
     FieldCopyWithData({
       if (name != null) #name: name,
       if (size != null) #size: size,
       if (uri != null) #uri: uri,
       if (lastModified != $none) #lastModified: lastModified,
+      if (relativePath != $none) #relativePath: relativePath,
+      if (isAvailable != null) #isAvailable: isAvailable,
     }),
   );
   @override
@@ -291,6 +323,8 @@ class _FileInfoCopyWithImpl<$R, $Out>
     size: data.get(#size, or: $value.size),
     uri: data.get(#uri, or: $value.uri),
     lastModified: data.get(#lastModified, or: $value.lastModified),
+    relativePath: data.get(#relativePath, or: $value.relativePath),
+    isAvailable: data.get(#isAvailable, or: $value.isAvailable),
   );
 
   @override

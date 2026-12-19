@@ -90,6 +90,8 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
       final file = await widget.source.prepareSend(entry);
       if (mounted) {
         Navigator.of(context).pop(file);
+      } else {
+        await discardPreparedFiles(widget.source, [file]);
       }
     } catch (error) {
       if (mounted) {
@@ -222,28 +224,35 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
     final add = widget.onAddFiles;
     if (add == null || _busy) return;
     setState(() => _busy = true);
+    final files = <CrossFile>[];
+    var added = false;
     try {
-      final files = <CrossFile>[];
+      var skippedEmptyFolders = false;
       for (final entry in entries) {
         if (entry.isDirectory) {
-          files.addAll(await prepareBeamFolder(widget.source, entry));
+          files.addAll(await prepareBeamFolder(widget.source, entry, onEmptyFolder: (_) => skippedEmptyFolders = true));
         } else {
           files.add(await widget.source.prepareSend(entry));
         }
       }
       if (!mounted) return;
       await add(files);
+      added = true;
       if (mounted) {
         setState(() {
           _selected.clear();
           _selecting = false;
         });
+        if (skippedEmptyFolders) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.beam.emptyFoldersSkipped)));
+        }
       }
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.beam.folderSelectionFailed)));
       }
     } finally {
+      if (!added) await discardPreparedFiles(widget.source, files);
       if (mounted) setState(() => _busy = false);
     }
   }

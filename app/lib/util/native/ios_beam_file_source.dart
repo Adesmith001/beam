@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:localsend_app/model/beam_file_source.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
 
 const _channel = MethodChannel('beam-ios-file-source');
 
@@ -14,10 +16,28 @@ Future<BeamFileEntry?> pickIosBeamFolder({String? replacingId}) async {
   return folder == null ? null : _entry(folder);
 }
 
-Future<List<CrossFile>> pickIosBeamDocuments() => _pickFiles('pickDocuments');
+Future<({List<CrossFile> files, int failures})> pickIosBeamDocuments() => _pickFiles('pickDocuments');
 
 /// The system may download the user's explicit selection from iCloud.
-Future<List<CrossFile>> pickIosBeamPhotos() => _pickFiles('pickPhotos');
+Future<({List<CrossFile> files, int failures})> pickIosBeamPhotos() => _pickFiles('pickPhotos');
+
+Future<({List<CrossFile> files, int failures})> _pickFiles(String method) async {
+  final rows = await _channel.invokeListMethod<Map<Object?, Object?>>(method);
+  final files = <CrossFile>[];
+  var failures = 0;
+  for (final row in rows ?? const []) {
+    if (row['error'] != null) {
+      failures++;
+      continue;
+    }
+    try {
+      files.add(await _crossFile(row));
+    } catch (_) {
+      failures++;
+    }
+  }
+  return (files: files, failures: failures);
+}
 
 Future<IosBeamPhotoSource> openIosBeamPhotoLibrary() async {
   final permission = await _channel.invokeMethod<String>('authorizePhotos');
@@ -36,7 +56,7 @@ Future<IosBeamPhotoSource?> iosBeamPhotoLibraryIfAuthorized() async {
 
 Future<void> manageIosBeamPhotoAccess() => _channel.invokeMethod<void>('managePhotoAccess');
 
-class IosBeamDocumentSource implements BeamFileSource {
+class IosBeamDocumentSource with _IosStagedCleanup implements BeamFileSource {
   const IosBeamDocumentSource();
 
   String? unavailableReason(BeamFileEntry entry) => _unavailableReason(entry);
@@ -54,7 +74,7 @@ class IosBeamDocumentSource implements BeamFileSource {
   Future<CrossFile> prepareSend(BeamFileEntry entry) => _stage('stageDocument', entry);
 }
 
-class IosBeamPhotoSource implements BeamFileSource {
+class IosBeamPhotoSource with _IosStagedCleanup implements BeamFileSource {
   final bool isLimited;
   final _unavailable = <String, String>{};
 
@@ -87,6 +107,22 @@ class IosBeamPhotoSource implements BeamFileSource {
   }
 }
 
+mixin _IosStagedCleanup implements BeamPreparedFileCleanup {
+  @override
+  Future<void> discardPreparedFile(CrossFile file) async {
+    final filePath = file.path;
+    if (filePath == null) return;
+    final candidate = path.normalize(path.absolute(filePath));
+    if (!path.basename(candidate).startsWith('beam-')) return;
+    final temporary = path.normalize(path.absolute((await getTemporaryDirectory()).path));
+    final support = path.normalize(path.absolute(path.join((await getApplicationSupportDirectory()).path, 'beam-ios-staging')));
+    if (!path.isWithin(temporary, candidate) && !path.isWithin(support, candidate)) return;
+    if (await FileSystemEntity.type(candidate, followLinks: false) == FileSystemEntityType.file) {
+      await File(candidate).delete();
+    }
+  }
+}
+
 class _IosBeamEntry extends BeamFileEntry {
   final String? unavailableReason;
 
@@ -106,11 +142,6 @@ BeamFileEntry _entry(Map<Object?, Object?> data, {String? reason}) => _IosBeamEn
 String? _unavailableReason(BeamFileEntry entry) => entry is _IosBeamEntry ? entry.unavailableReason : null;
 
 DateTime? _timestamp(Object? milliseconds) => milliseconds is num ? DateTime.fromMillisecondsSinceEpoch(milliseconds.toInt(), isUtc: true) : null;
-
-Future<List<CrossFile>> _pickFiles(String method) async {
-  final files = await _channel.invokeListMethod<Map<Object?, Object?>>(method);
-  return Future.wait((files ?? []).map(_crossFile));
-}
 
 Future<CrossFile> _stage(String method, BeamFileEntry entry) async {
   if (entry.isDirectory || !entry.isAvailable) {

@@ -193,10 +193,8 @@ class BeamFileIndex {
         if (generation != _generation) {
           return;
         }
-        if (folder == null) {
-          unavailableSources.add(config.id);
-          yield progress(complete: false);
-        }
+        unavailableSources.add(config.id);
+        yield progress(complete: false);
         continue;
       }
 

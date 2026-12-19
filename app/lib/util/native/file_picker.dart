@@ -144,6 +144,7 @@ class PickFileAction extends AsyncGlobalAction {
 }
 
 Future<void> _pickFiles(BuildContext context, Ref ref) async {
+  var skippedFiles = 0;
   if (checkPlatform([TargetPlatform.android])) {
     // On android, the files are copied to the cache which takes some time.
     // ignore: unawaited_futures
@@ -157,23 +158,25 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
     if (defaultTargetPlatform == TargetPlatform.android) {
       final result = await android_channel.pickFilesAndroid();
       if (result != null) {
-        await ref
+        skippedFiles = await ref
             .redux(selectedSendingFilesProvider)
-            .dispatchAsync(
-              AddFilesAction(
+            .dispatchAsyncTakeResult(
+              AddFilesBestEffortAction(
                 files: result,
                 converter: CrossFileConverters.convertFileInfo,
+                onError: (error, stackTrace) => _logger.warning('Could not add a selected file', error, stackTrace),
               ),
             );
       }
     } else {
       final result = await openFiles();
-      await ref
+      skippedFiles = await ref
           .redux(selectedSendingFilesProvider)
-          .dispatchAsync(
-            AddFilesAction(
+          .dispatchAsyncTakeResult(
+            AddFilesBestEffortAction(
               files: result,
               converter: CrossFileConverters.convertXFile,
+              onError: (error, stackTrace) => _logger.warning('Could not add a selected file', error, stackTrace),
             ),
           );
     }
@@ -190,10 +193,16 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
   } finally {
     // ignore: use_build_context_synchronously
     Routerino.context.popUntilRoot(); // remove loading dialog
+    if (skippedFiles > 0 && context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.fileUnavailable)));
+    }
   }
 }
 
 Future<void> _pickFolder(BuildContext context, Ref ref) async {
+  var skippedLinks = false;
+  var skippedEmptyFolders = false;
+  var invalidFolder = false;
   if (checkPlatform([TargetPlatform.android])) {
     try {
       await Permission.storage.request();
@@ -218,15 +227,25 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
       // Android 8 and above have more predictable content URIs that we can parse.
       final result = await android_channel.pickDirectoryAndroid();
       if (result != null) {
-        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddAndroidDirectoryAction(result));
+        await ref
+            .redux(selectedSendingFilesProvider)
+            .dispatchAsync(AddAndroidDirectoryAction(result, onEmptyFolder: () => skippedEmptyFolders = true));
       }
     } else {
       final directoryPath = await pickDirectoryPath();
       if (directoryPath != null) {
-        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(directoryPath));
+        await ref
+            .redux(selectedSendingFilesProvider)
+            .dispatchAsync(
+              AddDirectoryAction(directoryPath, onSkippedLink: (_) => skippedLinks = true, onEmptyFolder: (_) => skippedEmptyFolders = true),
+            );
       }
     }
   } catch (e) {
+    if (e is FormatException) {
+      invalidFolder = true;
+      return;
+    }
     if (e is PlatformException && e.code == 'CANCELED') {
       // User canceled the file picker
       _logger.info('User canceled file picker');
@@ -239,6 +258,19 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
   } finally {
     // ignore: use_build_context_synchronously
     Routerino.context.popUntilRoot(); // remove loading dialog
+    if ((skippedLinks || skippedEmptyFolders || invalidFolder) && context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(
+          content: Text(
+            [
+              if (skippedLinks) t.beam.folderLinksSkipped,
+              if (skippedEmptyFolders) t.beam.emptyFoldersSkipped,
+              if (invalidFolder) t.beam.folderSelectionFailed,
+            ].join('\n'),
+          ),
+        ),
+      );
+    }
   }
 }
 

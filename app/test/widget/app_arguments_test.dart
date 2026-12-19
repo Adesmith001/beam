@@ -28,9 +28,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         navigatorKey: ref.read(navigationProvider).key,
-        home: PageView(
-          controller: ref.read(homePageControllerProvider).controller,
-          children: HomeTab.values.map((tab) => Text(tab.label)).toList(),
+        home: Scaffold(
+          body: PageView(
+            controller: ref.read(homePageControllerProvider).controller,
+            children: HomeTab.values.map((tab) => Text(tab.label)).toList(),
+          ),
         ),
       ),
     );
@@ -43,7 +45,7 @@ void main() {
     );
   }
 
-  testWidgets('shows progress for a slow file handoff, then selects the Send tab', (tester) async {
+  testWidgets('shows progress for a slow empty folder and leaves the current tab visible', (tester) async {
     await mount(tester);
     final directory = _SlowDirectory();
     final loading = importDirectory(directory);
@@ -55,13 +57,13 @@ void main() {
     await loading;
     await tester.pumpAndSettle();
     expect(find.byType(LoadingDialog), findsNothing);
-    expect(ref.read(homePageControllerProvider).currentTab, HomeTab.send);
+    expect(ref.read(homePageControllerProvider).currentTab, HomeTab.receive);
   });
 
   testWidgets('a failed handoff removes its progress without dismissing another dialog', (tester) async {
     await mount(tester);
     final directory = _SlowDirectory();
-    final result = expectLater(importDirectory(directory), throwsA(isA<FileSystemException>()));
+    final result = importDirectory(directory);
     await tester.pump(const Duration(seconds: 1));
     await tester.pump();
     expect(find.byType(LoadingDialog), findsOneWidget);

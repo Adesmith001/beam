@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:flutter/foundation.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:localsend_app/config/refena.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/assets.gen.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/whats_new_page.dart';
@@ -16,6 +18,7 @@ import 'package:localsend_app/provider/app_arguments_provider.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/network/webrtc/signaling_provider.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
@@ -31,12 +34,12 @@ import 'package:localsend_app/provider/window_dimensions_provider.dart';
 import 'package:localsend_app/util/changelog.dart';
 import 'package:localsend_app/util/i18n.dart';
 import 'package:localsend_app/util/native/autostart_helper.dart';
-import 'package:localsend_app/util/native/cache_helper.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart';
 import 'package:localsend_app/util/native/context_menu_helper.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/device_info_helper.dart';
 import 'package:localsend_app/util/native/exit_helper.dart';
+import 'package:localsend_app/util/native/ios_staging_cleanup.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
@@ -54,6 +57,7 @@ import 'package:localsend_isolates/util/show_instance.dart';
 import 'package:localsend_isolates/util/transfer_notification.dart';
 import 'package:logging/logging.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/addons.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
@@ -158,6 +162,17 @@ Future<RefenaContainer> preInit(List<String> args) async {
   setDefaultRouteTransition();
 
   final sendRecoveryPreferences = await SharedPreferences.getInstance();
+  if (!kIsWeb && Platform.isIOS) {
+    try {
+      await pruneUnusedIosStaging(
+        support: await getApplicationSupportDirectory(),
+        basketRecords: sendRecoveryPreferences.getStringList(selectionBasketKey) ?? const [],
+        recoveryRecords: sendRecoveryPreferences.getStringList(SendRecoveryStore.key) ?? const [],
+      );
+    } catch (error, stackTrace) {
+      _logger.warning('Could not clean old iOS staging files', error, stackTrace);
+    }
+  }
 
   final container = RefenaContainer(
     observers: [
@@ -287,47 +302,41 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     }
   }
 
-  bool hasInitialShare = false;
-
   if (checkPlatformCanReceiveShareIntent()) {
     final shareHandler = ShareHandlerPlatform.instance;
 
+    void reportShareError(Object error, StackTrace stackTrace) {
+      _logger.warning('Could not import shared content', error, stackTrace);
+      if (context.mounted) context.showSnackBar(t.beam.fileUnavailable);
+    }
+
     if (appStart) {
-      final initialSharedPayload = await shareHandler.getInitialSharedMedia();
-      if (initialSharedPayload != null) {
-        hasInitialShare = true;
-        try {
-          await ref.global.dispatchAsync(_HandleShareIntentAction(payload: initialSharedPayload));
+      try {
+        final initialSharedPayload = await shareHandler.getInitialSharedMedia();
+        if (initialSharedPayload != null) {
+          await ref.global.dispatchAsync(_HandleShareIntentAction(payload: initialSharedPayload, onError: reportShareError));
           await shareHandler.resetInitialSharedMedia();
-        } catch (error) {
-          _logger.warning('Could not import the initial share', error);
         }
+      } catch (error, stackTrace) {
+        // The pending payload may still be needed on a later launch.
+        reportShareError(error, stackTrace);
       }
     }
 
     _sharedMediaSubscription?.cancel(); // ignore: unawaited_futures
     _sharedMediaSubscription = shareHandler.sharedMediaStream.listen((SharedMedia payload) async {
-      await ref.global.dispatchAsync(
-        _HandleShareIntentAction(
-          payload: payload,
-        ),
-      );
-    });
+      try {
+        await ref.global.dispatchAsync(_HandleShareIntentAction(payload: payload, onError: reportShareError));
+      } catch (error, stackTrace) {
+        reportShareError(error, stackTrace);
+      }
+    }, onError: (Object error, StackTrace stackTrace) => reportShareError(error, stackTrace));
 
     if (checkPlatform([TargetPlatform.android])) {
       // Both messages above travel through the same messenger in order, so the stream is
       // guaranteed to be attached natively before MainActivity replays held-back intents.
       await flushPendingShareIntentsAndroid();
     }
-  }
-
-  if (appStart &&
-      !hasInitialShare &&
-      ref.read(selectedSendingFilesProvider).isEmpty &&
-      (checkPlatformWithGallery() || checkPlatformCanReceiveShareIntent())) {
-    // Clear cache on every app start.
-    // If we received a share intent, then don't clear it, otherwise the shared file will be lost.
-    ref.global.dispatchAsync(ClearCacheAction()); // ignore: unawaited_futures
   }
 
   final version = (await ref.future(versionProvider)).version;
@@ -359,9 +368,11 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
 
 class _HandleShareIntentAction extends AsyncGlobalAction {
   final SharedMedia payload;
+  final void Function(Object, StackTrace) onError;
 
   _HandleShareIntentAction({
     required this.payload,
+    required this.onError,
   });
 
   @override
@@ -372,10 +383,11 @@ class _HandleShareIntentAction extends AsyncGlobalAction {
     }
     await ref
         .redux(selectedSendingFilesProvider)
-        .dispatchAsync(
-          AddFilesAction(
+        .dispatchAsyncTakeResult(
+          AddFilesBestEffortAction(
             files: payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[],
             converter: CrossFileConverters.convertSharedAttachment,
+            onError: onError,
           ),
         );
 

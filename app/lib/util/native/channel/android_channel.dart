@@ -22,6 +22,7 @@ Future<PickDirectoryResult?> pickDirectoryAndroid() async {
   return PickDirectoryResultMapper.fromJson({
     'directoryUri': result['directoryUri'],
     'files': (result['files'] as List).map((e) => FileInfoMapper.fromJson((e as Map).cast<String, dynamic>())).toList(),
+    'hasEmptyFolders': result['hasEmptyFolders'] == true,
   });
 }
 
@@ -92,10 +93,12 @@ Future<void> openGallery() async {
 class PickDirectoryResult with PickDirectoryResultMappable {
   final String directoryUri;
   final List<FileInfo> files;
+  final bool hasEmptyFolders;
 
   PickDirectoryResult({
     required this.directoryUri,
     required this.files,
+    this.hasEmptyFolders = false,
   });
 }
 
@@ -108,10 +111,16 @@ class FileInfo with FileInfoMappable {
   /// RFC 3339 in UTC. Null when the document provider does not know it.
   final String? lastModified;
 
+  /// Folder-relative path supplied by Android when enumerating a directory.
+  final String? relativePath;
+  final bool isAvailable;
+
   FileInfo({
     required this.name,
     required this.size,
     required this.uri,
     required this.lastModified,
+    this.relativePath,
+    this.isAvailable = true,
   });
 }
