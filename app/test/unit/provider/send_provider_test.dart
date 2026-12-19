@@ -166,6 +166,42 @@ void main() {
     expect(ref.read(queuedSendProvider), isEmpty);
   });
 
+  test('a file that changed size fails before contacting the receiver', () async {
+    final root = await Directory.systemTemp.createTemp('beam-changed-send-');
+    addTearDown(() => root.delete(recursive: true));
+    final source = await File('${root.path}/changed.txt').writeAsString('changed');
+    final client = _HttpClient();
+    final ref = RefenaContainer(
+      overrides: [
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    final file = CrossFile(
+      name: 'changed.txt',
+      fileType: FileType.text,
+      size: 1,
+      thumbnail: null,
+      asset: null,
+      path: source.path,
+      bytes: null,
+      lastModified: null,
+      lastAccessed: null,
+    );
+    await ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: [file],
+          background: true,
+        );
+    final session = ref.read(sendProvider).values.single;
+    expect(client.prepareCalls, 0);
+    expect(session.status, SessionStatus.finishedWithErrors);
+    expect(session.errorMessage, contains(t.beam.fileUnavailable));
+  });
+
   test('conflicting Beam paths fail before a transfer request is sent', () async {
     final client = _HttpClient(beamSupported: true);
     final ref = RefenaContainer(

@@ -163,8 +163,8 @@ class Translations$beam$en {
   /// en: 'Empty folders cannot be sent and were not added.'
   String get emptyFoldersSkipped => 'Empty folders cannot be sent and were not added.';
 
-  /// en: 'This file is no longer available.'
-  String get fileUnavailable => 'This file is no longer available.';
+  /// en: 'This file is unavailable or has changed. Remove it and select it again.'
+  String get fileUnavailable => 'This file is unavailable or has changed. Remove it and select it again.';
 
   /// en: 'Try again'
   String get retry => 'Try again';

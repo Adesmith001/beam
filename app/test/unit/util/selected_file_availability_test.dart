@@ -42,11 +42,21 @@ void main() {
     messenger.setMockMethodCallHandler(channel, (call) async {
       expect(call.method, 'beamContentSize');
       if ((call.arguments as Map)['uri'] == 'content://provider/revoked') throw PlatformException(code: 'unavailable');
+      if ((call.arguments as Map)['uri'] == 'content://provider/changed') return 2;
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
     expect(await selectedFileAvailable(file('valid', path: 'content://provider/valid')), isTrue);
     expect(await selectedFileAvailable(file('revoked', path: 'content://provider/revoked')), isFalse);
+    expect(await selectedFileAvailable(file('changed', path: 'content://provider/changed')), isFalse);
     expect(await selectedFileAvailable(file('empty')), isFalse);
+  });
+
+  test('rejects files and in-memory content whose size changed', () async {
+    final root = await Directory.systemTemp.createTemp('beam-changed-selection-');
+    addTearDown(() => root.delete(recursive: true));
+    final source = await File(p.join(root.path, 'changed.txt')).writeAsString('changed');
+    expect(await selectedFileAvailable(file('changed.txt', path: source.path)), isFalse);
+    expect(await selectedFileAvailable(file('message.txt', bytes: [1, 2])), isFalse);
   });
 }
