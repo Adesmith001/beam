@@ -1,4 +1,3 @@
-import 'dart:async' show unawaited;
 import 'dart:convert' show jsonDecode, utf8;
 import 'dart:io';
 import 'dart:typed_data';
@@ -27,6 +26,7 @@ const _uuid = Uuid();
 /// Will stay alive even after a session has been completed to send the same files to another device.
 final selectionPreferencesProvider = Provider<SharedPreferences?>((ref) => null);
 const _basketKey = 'beam.sendingBasket';
+Future<void> _basketSaveQueue = Future.value();
 
 /// Refena dispatches provider change callbacks only with an attached observer.
 class SelectionPersistenceObserver extends RefenaObserver {
@@ -39,7 +39,7 @@ final selectedSendingFilesProvider = ReduxProvider<SelectedSendingFilesNotifier,
   onChanged: (_, files, ref) {
     final preferences = ref.read(selectionPreferencesProvider);
     if (preferences != null) {
-      unawaited(_saveBasket(preferences, files));
+      _basketSaveQueue = _basketSaveQueue.then((_) => _saveBasket(preferences, files));
     }
   },
 );

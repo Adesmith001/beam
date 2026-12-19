@@ -21,9 +21,11 @@ void main() {
     );
 
     final first = createContainer();
+    first.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: 'Old'));
     first.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: 'Beam'));
+    await Future<void>.delayed(Duration.zero);
     final restored = createContainer();
-    expect(restored.read(selectedSendingFilesProvider).single.bytes, 'Beam'.codeUnits);
+    expect(restored.read(selectedSendingFilesProvider).map((file) => file.bytes).toList(), ['Old'.codeUnits, 'Beam'.codeUnits]);
   });
 
   test('the basket restores a photo by library ID instead of its temporary path', () async {
@@ -47,6 +49,7 @@ void main() {
       lastAccessed: null,
     );
     await first.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: [photo], converter: Future.value));
+    await Future<void>.delayed(Duration.zero);
     final restored = createContainer();
     final saved = restored.read(selectedSendingFilesProvider).single;
     expect(SendRecoveryStore.assetIdFromPath(saved.path), 'photo:1');
