@@ -19,7 +19,23 @@ Future<BeamFileEntry?> pickIosBeamFolder({String? replacingId}) async {
 Future<List<CrossFile>> pickIosBeamDocuments() => _pickFiles('pickDocuments');
 
 /// The system may download the user's explicit selection from iCloud.
-Future<List<CrossFile>> pickIosBeamPhotos() => _pickFiles('pickPhotos');
+Future<({List<CrossFile> files, int failures})> pickIosBeamPhotos() async {
+  final rows = await _channel.invokeListMethod<Map<Object?, Object?>>('pickPhotos');
+  final files = <CrossFile>[];
+  var failures = 0;
+  for (final row in rows ?? const []) {
+    if (row['error'] != null) {
+      failures++;
+      continue;
+    }
+    try {
+      files.add(await _crossFile(row));
+    } catch (_) {
+      failures++;
+    }
+  }
+  return (files: files, failures: failures);
+}
 
 Future<IosBeamPhotoSource> openIosBeamPhotoLibrary() async {
   final permission = await _channel.invokeMethod<String>('authorizePhotos');

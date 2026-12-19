@@ -506,7 +506,7 @@ extension BeamFileSources {
     var config = PHPickerConfiguration(photoLibrary: .shared())
     config.filter = .any(of: [.images, .videos])
     config.preferredAssetRepresentationMode = .current
-    config.selectionLimit = 1
+    config.selectionLimit = 0
     let picker = PHPickerViewController(configuration: config)
     pendingPicker = result
     picker.delegate = self
@@ -521,18 +521,37 @@ extension BeamFileSources: PHPickerViewControllerDelegate {
     pendingPicker = nil
     picker.dismiss(animated: true) {
       guard let result = result else { return }
-      guard let selection = selections.first else {
+      guard !selections.isEmpty else {
         result([])
         return
       }
       self.worker.async {
-        if let id = selection.assetIdentifier,
-           self.photoPermissionLabel(self.photoAuthorization) != nil,
-           let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject {
-          self.stagePhoto(asset, allowNetwork: true, multiple: true, result: result)
-        } else {
-          self.stagePickerItem(selection.itemProvider, result: result)
+        var rows: [[String: Any]] = []
+        func stageNext(_ index: Int) {
+          guard index < selections.count else {
+            self.finish(result, value: rows)
+            return
+          }
+          let selection = selections[index]
+          let completed: FlutterResult = { value in
+            self.worker.async {
+              if let staged = value as? [[String: Any]] {
+                rows.append(contentsOf: staged)
+              } else {
+                rows.append(["error": (value as? FlutterError)?.code ?? BeamSourceError.unavailable.rawValue])
+              }
+              stageNext(index + 1)
+            }
+          }
+          if let id = selection.assetIdentifier,
+             self.photoPermissionLabel(self.photoAuthorization) != nil,
+             let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject {
+            self.stagePhoto(asset, allowNetwork: true, multiple: true, result: completed)
+          } else {
+            self.stagePickerItem(selection.itemProvider, result: completed)
+          }
         }
+        stageNext(0)
       }
     }
   }

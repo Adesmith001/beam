@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/beam_file_index.dart';
+import 'package:localsend_app/model/beam_file_source.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/beam_file_browser_page.dart';
 import 'package:localsend_app/pages/beam_file_search_page.dart';
@@ -277,9 +278,14 @@ class FilesTab extends StatelessWidget {
             ),
           );
           if (confirmed == true && context.mounted) {
-            final files = await pickIosBeamPhotos();
+            final selection = await pickIosBeamPhotos();
             if (context.mounted) {
-              await _addFiles(context, files);
+              await _addFiles(context, selection.files);
+              if (selection.failures > 0 && context.mounted) {
+                ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.fileUnavailable)));
+              }
+            } else {
+              await discardPreparedFiles(iosBeamDocuments, selection.files);
             }
           }
         case _IosMediaAction.manageAccess:
