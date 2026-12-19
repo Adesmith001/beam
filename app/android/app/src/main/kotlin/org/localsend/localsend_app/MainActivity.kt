@@ -410,8 +410,8 @@ class MainActivity : FlutterActivity() {
                     try {
                         contentResolver.takePersistableUriPermission(uri, takeFlags)
                         val files = mutableListOf<FileInfo>()
-                        listFiles(uri, files)
-                        val resultData = PickDirectoryResult(uri.toString(), files)
+                        val hasEmptyFolders = listFiles(uri, files)
+                        val resultData = PickDirectoryResult(uri.toString(), files, hasEmptyFolders)
                         pendingResult?.success(resultData.toMap())
                     } catch (e: Exception) {
                         pendingResult?.error("DIRECTORY_READ_FAILED", "Failed to read the selected directory", null)
@@ -483,13 +483,14 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun listFiles(uri: Uri, files: MutableList<FileInfo>) {
+    private fun listFiles(uri: Uri, files: MutableList<FileInfo>): Boolean {
         val pickedDir: FastDocumentFile = FastDocumentFile.fromTreeUri(this, uri)
+        val children = pickedDir.listFiles(throwOnError = true)
+        var hasEmptyFolders = children.isEmpty()
 
-        for (file in pickedDir.listFiles(throwOnError = true)) {
+        for (file in children) {
             if (file.isDirectory) {
-                // Recursive call
-                listFiles(file.uri, files)
+                if (listFiles(file.uri, files)) hasEmptyFolders = true
             } else if (file.isFile) {
                 files.add(
                     FileInfo(
@@ -503,6 +504,7 @@ class MainActivity : FlutterActivity() {
                 throw IllegalStateException("Directory contains an item with an unknown type")
             }
         }
+        return hasEmptyFolders
     }
 
     @SuppressLint("WrongConstant")
@@ -565,11 +567,13 @@ class MainActivity : FlutterActivity() {
 data class PickDirectoryResult(
     val directoryUri: String,
     val files: List<FileInfo>,
+    val hasEmptyFolders: Boolean,
 ) {
     fun toMap(): Map<String, Any> {
         return mapOf(
             "directoryUri" to directoryUri,
-            "files" to files.map { it.toMap() }
+            "files" to files.map { it.toMap() },
+            "hasEmptyFolders" to hasEmptyFolders,
         )
     }
 }

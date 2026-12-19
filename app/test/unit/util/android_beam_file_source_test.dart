@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/beam_file_source.dart';
 import 'package:localsend_app/util/native/android_beam_file_source.dart';
+import 'package:localsend_app/util/native/channel/android_channel.dart' as android;
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -11,6 +12,24 @@ void main() {
   const document = '$tree/document/file';
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  test('folder picker passes nested empty folder information through the platform channel', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'pickDirectory');
+      return {
+        'directoryUri': tree,
+        'files': [
+          {'name': 'test.txt', 'size': 4, 'uri': document, 'lastModified': null},
+        ],
+        'hasEmptyFolders': true,
+      };
+    });
+
+    final result = (await android.pickDirectoryAndroid())!;
+    expect(result.hasEmptyFolders, isTrue);
+    expect(result.files.single.uri, document);
+    expect(result.copyWith(hasEmptyFolders: false).hasEmptyFolders, isFalse);
+  });
 
   test('a granted folder browses its children and prepares a content URI for streaming', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {

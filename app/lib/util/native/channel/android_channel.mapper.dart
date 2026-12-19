@@ -33,17 +33,26 @@ class PickDirectoryResultMapper extends ClassMapperBase<PickDirectoryResult> {
     'files',
     _$files,
   );
+  static bool _$hasEmptyFolders(PickDirectoryResult v) => v.hasEmptyFolders;
+  static const Field<PickDirectoryResult, bool> _f$hasEmptyFolders = Field(
+    'hasEmptyFolders',
+    _$hasEmptyFolders,
+    opt: true,
+    def: false,
+  );
 
   @override
   final MappableFields<PickDirectoryResult> fields = const {
     #directoryUri: _f$directoryUri,
     #files: _f$files,
+    #hasEmptyFolders: _f$hasEmptyFolders,
   };
 
   static PickDirectoryResult _instantiate(DecodingData data) {
     return PickDirectoryResult(
       directoryUri: data.dec(_f$directoryUri),
       files: data.dec(_f$files),
+      hasEmptyFolders: data.dec(_f$hasEmptyFolders),
     );
   }
 
@@ -119,7 +128,7 @@ abstract class PickDirectoryResultCopyWith<
     implements ClassCopyWith<$R, $In, $Out> {
   ListCopyWith<$R, FileInfo, FileInfoCopyWith<$R, FileInfo, FileInfo>>
   get files;
-  $R call({String? directoryUri, List<FileInfo>? files});
+  $R call({String? directoryUri, List<FileInfo>? files, bool? hasEmptyFolders});
   PickDirectoryResultCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(
     Then<$Out2, $R2> t,
   );
@@ -141,16 +150,18 @@ class _PickDirectoryResultCopyWithImpl<$R, $Out>
     (v) => call(files: v),
   );
   @override
-  $R call({String? directoryUri, List<FileInfo>? files}) => $apply(
+  $R call({String? directoryUri, List<FileInfo>? files, bool? hasEmptyFolders}) => $apply(
     FieldCopyWithData({
       if (directoryUri != null) #directoryUri: directoryUri,
       if (files != null) #files: files,
+      if (hasEmptyFolders != null) #hasEmptyFolders: hasEmptyFolders,
     }),
   );
   @override
   PickDirectoryResult $make(CopyWithData data) => PickDirectoryResult(
     directoryUri: data.get(#directoryUri, or: $value.directoryUri),
     files: data.get(#files, or: $value.files),
+    hasEmptyFolders: data.get(#hasEmptyFolders, or: $value.hasEmptyFolders),
   );
 
   @override

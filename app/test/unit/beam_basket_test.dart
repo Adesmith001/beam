@@ -147,6 +147,16 @@ void main() {
           ),
         );
     expect(emptyReported, isTrue);
+    emptyReported = false;
+    await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsync(
+          AddAndroidDirectoryAction(
+            android.PickDirectoryResult(directoryUri: folder, files: [item], hasEmptyFolders: true),
+            onEmptyFolder: () => emptyReported = true,
+          ),
+        );
+    expect(emptyReported, isTrue);
   });
 
   test('Android folder selection rejects invalid or conflicting paths atomically', () async {

@@ -342,7 +342,7 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
     final newFiles = <CrossFile>[];
     final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
     _logger.info('Reading files in ${result.directoryUri}');
-    if (result.files.isEmpty) onEmptyFolder?.call();
+    if (result.files.isEmpty || result.hasEmptyFolders) onEmptyFolder?.call();
 
     final basePath = ContentUriHelper.getPathFromTreeUri(result.directoryUri);
     if (basePath == null) {
