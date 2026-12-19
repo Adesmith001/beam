@@ -94,9 +94,11 @@ mixin _IosStagedCleanup implements BeamPreparedFileCleanup {
   Future<void> discardPreparedFile(CrossFile file) async {
     final filePath = file.path;
     if (filePath == null) return;
-    final root = path.normalize(path.absolute((await getTemporaryDirectory()).path));
     final candidate = path.normalize(path.absolute(filePath));
-    if (!path.isWithin(root, candidate) || !path.basename(candidate).startsWith('beam-')) return;
+    if (!path.basename(candidate).startsWith('beam-')) return;
+    final temporary = path.normalize(path.absolute((await getTemporaryDirectory()).path));
+    final support = path.normalize(path.absolute(path.join((await getApplicationSupportDirectory()).path, 'beam-ios-staging')));
+    if (!path.isWithin(temporary, candidate) && !path.isWithin(support, candidate)) return;
     if (await FileSystemEntity.type(candidate, followLinks: false) == FileSystemEntityType.file) {
       await File(candidate).delete();
     }

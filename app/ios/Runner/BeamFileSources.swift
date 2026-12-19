@@ -298,7 +298,7 @@ final class BeamFileSources: NSObject, UIDocumentPickerDelegate {
     return try coordinatedRead(url) { file in
       let values = try file.resourceValues(forKeys: keys)
       guard values.isRegularFile == true, values.isSymbolicLink != true else { throw BeamSourceError.unavailable }
-      let destination = stagingURL(for: url.lastPathComponent)
+      let destination = try stagingURL(for: url.lastPathComponent)
       do {
         try fileManager.copyItem(at: file, to: destination)
         return stagedFile(destination, name: url.lastPathComponent, modified: values.contentModificationDate)
@@ -309,8 +309,14 @@ final class BeamFileSources: NSObject, UIDocumentPickerDelegate {
     }
   }
 
-  private func stagingURL(for filename: String) -> URL {
-    let base = fileManager.temporaryDirectory.appendingPathComponent("beam-" + UUID().uuidString)
+  private func stagingURL(for filename: String) throws -> URL {
+    let support = try fileManager.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+    var staging = support.appendingPathComponent("beam-ios-staging", isDirectory: true)
+    try fileManager.createDirectory(at: staging, withIntermediateDirectories: true)
+    var values = URLResourceValues()
+    values.isExcludedFromBackup = true
+    try staging.setResourceValues(values)
+    let base = staging.appendingPathComponent("beam-" + UUID().uuidString)
     let fileExtension = (filename as NSString).pathExtension
     return fileExtension.isEmpty ? base : base.appendingPathExtension(fileExtension)
   }
@@ -458,7 +464,13 @@ extension BeamFileSources {
       finish(result, failure: BeamSourceError.unavailable)
       return
     }
-    let destination = stagingURL(for: original.originalFilename)
+    let destination: URL
+    do {
+      destination = try stagingURL(for: original.originalFilename)
+    } catch {
+      finish(result, failure: error)
+      return
+    }
     let options = PHAssetResourceRequestOptions()
     options.isNetworkAccessAllowed = allowNetwork
     PHAssetResourceManager.default().writeData(for: original, toFile: destination, options: options) { error in
@@ -543,15 +555,17 @@ extension BeamFileSources: PHPickerViewControllerDelegate {
       let name = provider.suggestedName.map { ($0 as NSString).lastPathComponent } ?? url.lastPathComponent
       let fileExtension = url.pathExtension.isEmpty ? type.preferredFilenameExtension : url.pathExtension
       let filename = fileExtension.map { (name as NSString).deletingPathExtension + "." + $0 } ?? name
-      let destination = self.stagingURL(for: filename)
+      var destination: URL?
       do {
+        let stagedURL = try self.stagingURL(for: filename)
+        destination = stagedURL
         // The item provider removes its temporary file as soon as this callback returns.
         let values = try url.resourceValues(forKeys: [.contentModificationDateKey])
-        try self.fileManager.copyItem(at: url, to: destination)
-        let file = self.stagedFile(destination, name: filename, modified: values.contentModificationDate)
+        try self.fileManager.copyItem(at: url, to: stagedURL)
+        let file = self.stagedFile(stagedURL, name: filename, modified: values.contentModificationDate)
         self.finish(result, value: [file])
       } catch {
-        try? self.fileManager.removeItem(at: destination)
+        if let destination = destination { try? self.fileManager.removeItem(at: destination) }
         self.finish(result, failure: error)
       }
     }

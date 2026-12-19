@@ -32,6 +32,25 @@ void main() {
     expect(await staged.exists(), isFalse);
   });
 
+  test('durable iOS staged files can be discarded without touching other support files', () async {
+    final root = await Directory.systemTemp.createTemp('beam-ios-support-');
+    addTearDown(() => root.delete(recursive: true));
+    final temporary = await Directory('${root.path}/temp').create();
+    final staging = await Directory('${root.path}/beam-ios-staging').create();
+    final staged = await File('${staging.path}/beam-123.txt').writeAsString('staged');
+    final unrelated = await File('${root.path}/beam-other.txt').writeAsString('keep');
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    messenger.setMockMethodCallHandler(paths, (call) async => call.method == 'getTemporaryDirectory' ? temporary.path : root.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+    messenger.setMockMethodCallHandler(channel, (_) async => {'name': 'staged.txt', 'path': staged.path});
+    const source = IosBeamDocumentSource();
+    final prepared = await source.prepareSend(const BeamFileEntry(id: 'doc', name: 'staged.txt', isDirectory: false));
+    await source.discardPreparedFile(prepared.copyWith(path: unrelated.path));
+    expect(await unrelated.exists(), isTrue);
+    await source.discardPreparedFile(prepared);
+    expect(await staged.exists(), isFalse);
+  });
+
   test('search obtains existing limited Photos access without calling the permission prompt', () async {
     String? permission;
     messenger.setMockMethodCallHandler(channel, (call) async {
