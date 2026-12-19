@@ -99,6 +99,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+      - name: Check AppImage build script
+        run: bash support/scripts/test_linux_appimage_script.sh
       - name: Extract version from pubspec.yaml
         id: pubspec_version
         run: |
