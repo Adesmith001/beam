@@ -3,7 +3,6 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/receive_history_page.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
-import 'package:localsend_app/provider/network/send_history_store.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_isolates/model/session_status.dart';
@@ -20,10 +19,7 @@ class TransfersTab extends StatelessWidget {
     final sends = context.watch(sendProvider).values.where((session) => !queued.any((job) => job.id == session.sessionId)).toList();
     final receive = context.watch(serverProvider)?.session;
     final progress = context.watch(fileTransferProvider);
-    final preferences = context.ref.read(sendRecoveryPreferencesProvider);
-    final sendHistory = preferences == null
-        ? const <SendHistoryEntry>[]
-        : SendHistoryStore(preferences).read().where((entry) => !sends.any((session) => session.sessionId == entry.id)).toList();
+    final sendHistory = context.watch(sendHistoryProvider).where((entry) => !sends.any((session) => session.sessionId == entry.id)).toList();
 
     return Column(
       children: [
@@ -118,6 +114,9 @@ class TransfersTab extends StatelessWidget {
     SessionStatus.finishedWithErrors => t.progressPage.total.title.finishedError,
     SessionStatus.canceledBySender => t.progressPage.total.title.canceledSender,
     SessionStatus.canceledByReceiver => t.progressPage.total.title.canceledReceiver,
+    SessionStatus.declined => t.sendPage.rejected,
+    SessionStatus.recipientBusy => t.sendPage.busy,
+    SessionStatus.tooManyAttempts => t.sendPage.tooManyAttempts,
     _ => t.general.finished,
   };
 }
@@ -170,7 +169,7 @@ class _TransferTile extends StatelessWidget {
           if (progress != null) LinearProgressIndicator(value: progress!.clamp(0, 1), semanticsLabel: statusText),
         ],
       ),
-      trailing: status == SessionStatus.paused
+      trailing: sending && status == SessionStatus.paused
           ? Wrap(
               children: [
                 IconButton(
@@ -192,10 +191,35 @@ class _TransferTile extends StatelessWidget {
               onPressed: () => context.ref.notifier(sendProvider).resumeSession(sessionId),
             )
           : canPause
+          ? Wrap(
+              children: [
+                IconButton(
+                  tooltip: t.beam.pause,
+                  icon: const Icon(Icons.pause),
+                  onPressed: () => context.ref.notifier(sendProvider).pauseSession(sessionId),
+                ),
+                IconButton(
+                  tooltip: t.general.cancel,
+                  icon: const Icon(Icons.close),
+                  onPressed: () => context.ref.notifier(sendProvider).cancelSession(sessionId),
+                ),
+              ],
+            )
+          : sending && (status == SessionStatus.waiting || status == SessionStatus.sending)
           ? IconButton(
-              tooltip: t.beam.pause,
-              icon: const Icon(Icons.pause),
-              onPressed: () => context.ref.notifier(sendProvider).pauseSession(sessionId),
+              tooltip: t.general.cancel,
+              icon: const Icon(Icons.close),
+              onPressed: () => context.ref.notifier(sendProvider).cancelSession(sessionId),
+            )
+          : !sending && status == SessionStatus.sending
+          ? IconButton(
+              tooltip: t.general.cancel,
+              icon: const Icon(Icons.close),
+              onPressed: () {
+                if (context.ref.read(serverProvider)?.session?.sessionId == sessionId) {
+                  context.ref.notifier(serverProvider).cancelSession();
+                }
+              },
             )
           : null,
       onTap: status == SessionStatus.waiting

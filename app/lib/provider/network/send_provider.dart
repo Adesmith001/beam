@@ -41,6 +41,20 @@ import 'package:uuid/uuid.dart';
 const _uuid = Uuid();
 final _logger = Logger('Send');
 final sendRecoveryPreferencesProvider = Provider<SharedPreferences?>((ref) => null);
+final sendHistoryProvider = NotifierProvider<SendHistoryNotifier, List<SendHistoryEntry>>((ref) => SendHistoryNotifier());
+
+class SendHistoryNotifier extends Notifier<List<SendHistoryEntry>> {
+  @override
+  List<SendHistoryEntry> init() {
+    final preferences = ref.read(sendRecoveryPreferencesProvider);
+    return preferences == null ? [] : SendHistoryStore(preferences).read();
+  }
+
+  void add(SendHistoryEntry entry) {
+    state = [entry, ...state.where((existing) => existing.id != entry.id)].take(SendHistoryStore.maxEntries).toList();
+  }
+}
+
 Future<void> _sendRecoverySaveQueue = Future.value();
 Future<void> _sendHistorySaveQueue = Future.value();
 
@@ -69,7 +83,7 @@ bool canResumeSend(SendSessionState session) =>
     (session.status == SessionStatus.paused || (session.status == SessionStatus.finishedWithErrors && session.remoteSessionId == null)) &&
     session.target.ip != null &&
     session.files.isNotEmpty &&
-    session.files.values.every((file) => file.path != null || file.bytes != null);
+    session.files.values.every((file) => file.asset != null || file.path != null || file.bytes != null);
 
 /// This provider manages sending files to other devices.
 ///
@@ -219,9 +233,22 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       await previousTurn;
       if (_cancelledQueued.remove(sessionId)) return;
       Map<String, SendingFile>? readyFiles = resumedFiles;
-      if (resumedFiles != null) {
+      var readySelection = selectedFiles;
+      final sources = resumedFiles ?? state[sessionId]?.files;
+      if (sources != null && sources.values.any((file) => file.asset != null || SendRecoveryStore.assetIdFromPath(file.path) != null)) {
         try {
-          readyFiles = await SendRecoveryStore.reopenAssets(resumedFiles);
+          final reopened = await SendRecoveryStore.reopenAssets(sources);
+          if (resumedFiles != null) {
+            readyFiles = reopened;
+          } else if (selectedFiles != null) {
+            readySelection = [
+              for (final selected in selectedFiles)
+                (
+                  id: selected.id,
+                  file: selected.file.copyWith(asset: reopened[selected.id]!.asset, path: reopened[selected.id]!.path),
+                ),
+            ];
+          }
         } catch (error) {
           state = state.updateSession(
             sessionId: sessionId,
@@ -238,9 +265,19 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         background: background,
         sessionId: sessionId,
         resumedFiles: readyFiles,
-        selectedFilesOverride: selectedFiles,
+        selectedFilesOverride: readySelection,
       );
     } finally {
+      final completed = state[sessionId];
+      if (completed != null &&
+          const {
+            SessionStatus.declined,
+            SessionStatus.recipientBusy,
+            SessionStatus.tooManyAttempts,
+            SessionStatus.canceledBySender,
+          }.contains(completed.status)) {
+        _recordHistory(completed, completed.status);
+      }
       ref.notifier(queuedSendProvider).remove(sessionId);
       turnFinished.complete();
     }
@@ -249,6 +286,10 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   /// Removes a job that has not yet started contacting its receiver.
   void cancelQueuedSession(String sessionId) {
     if (!ref.read(queuedSendProvider).any((job) => job.id == sessionId)) return;
+    final session = state[sessionId];
+    if (session != null) {
+      _recordHistory(session, SessionStatus.canceledBySender);
+    }
     _cancelledQueued.add(sessionId);
     ref.notifier(queuedSendProvider).remove(sessionId);
     state = state.removeSession(ref, sessionId);
@@ -418,7 +459,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             if (state[sessionId] != null) {
               // Errors caused by the cancellation are not logged.
               _logger.warning('Could not calculate the checksum of ${file.name}', e);
-              if (beamSupported) {
+              if (beamSupported || resumedFiles?[id]?.file.hash != null) {
                 state = state.updateSession(
                   sessionId: sessionId,
                   state: (s) => s?.copyWith(
@@ -1023,9 +1064,12 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     }
     final remoteSessionId = sessionState.remoteSessionId;
 
-    _recordHistory(sessionState, SessionStatus.canceledBySender);
-
     _cancelRunningRequests(sessionState);
+
+    state = state.updateSession(
+      sessionId: sessionId,
+      state: (session) => session?.copyWith(status: SessionStatus.canceledBySender),
+    );
 
     if (remoteSessionId == null) {
       closeSession(sessionId);
@@ -1094,6 +1138,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     final preferences = ref.read(sendRecoveryPreferencesProvider);
     if (preferences == null || session.files.isEmpty) return;
     final entry = SendHistoryEntry.fromSession(session, status);
+    ref.notifier(sendHistoryProvider).add(entry);
     _sendHistorySaveQueue = _sendHistorySaveQueue
         .then((_) => SendHistoryStore(preferences).record(entry))
         .catchError((Object error, StackTrace stackTrace) => _logger.warning('Could not save send history', error, stackTrace));

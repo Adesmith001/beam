@@ -283,9 +283,14 @@ void main() {
     expect(restored.files.values.single.file.hash, 'original-sha256');
     expect(restored.files.values.single.token, isNull);
 
+    for (final status in [SessionStatus.canceledBySender, SessionStatus.canceledByReceiver, SessionStatus.finished, SessionStatus.declined]) {
+      await store.save({session.sessionId: session.copyWith(status: status)});
+      expect(store.restore(), isEmpty, reason: '$status is terminal');
+    }
+
     final asset = AssetEntity(id: 'library/photo:1', typeInt: 1, width: 1, height: 1);
     final assetSession = session.copyWith(
-      files: {'stable-file': session.files.values.single.copyWith(asset: asset, path: '/temporary/photo.jpg')},
+      files: {'stable-file': session.files.values.single.copyWith(asset: asset, path: null)},
     );
     await store.save({session.sessionId: assetSession});
     final saved = jsonDecode(preferences.getStringList(SendRecoveryStore.key)!.single) as Map<String, dynamic>;
@@ -347,6 +352,11 @@ void main() {
     final saved = preferences.getStringList(SendHistoryStore.key)!.single;
     expect(saved, isNot(contains('/private/report.txt')));
     expect(saved, isNot(contains('secret-token')));
+    await SendRecoveryStore(preferences).save({session.sessionId: session.copyWith(status: SessionStatus.finishedWithErrors)});
+    final ref = RefenaContainer(overrides: [sendRecoveryPreferencesProvider.overrideWithValue(preferences)]);
+    addTearDown(ref.disposeContainer);
+    ref.notifier(sendProvider).cancelSession(session.sessionId);
+    expect(ref.read(sendHistoryProvider).single.status, SessionStatus.canceledBySender);
     expect(canResumeSend(session.copyWith(status: SessionStatus.paused)), isTrue);
     expect(canResumeSend(session.copyWith(status: SessionStatus.finishedWithErrors)), isFalse);
     expect(
@@ -412,6 +422,7 @@ void main() {
     expect(recovered?.status, SessionStatus.finishedWithErrors);
     ref.notifier(sendProvider).cancelQueuedSession(queued.single.id);
     expect(ref.read(queuedSendProvider), isEmpty);
+    expect(ref.read(sendHistoryProvider).first.status, SessionStatus.canceledBySender);
     client.prepareUploadResponse.complete(
       const PrepareUploadResult(
         statusCode: 200,
@@ -420,8 +431,52 @@ void main() {
     );
     await first;
     await second;
+    await Future<void>.delayed(Duration.zero);
+    final cancelled = SendHistoryStore(preferences).read().where((entry) => entry.id == queued.single.id).single;
+    expect(cancelled.status, SessionStatus.canceledBySender);
     expect(client.prepareCalls, 1);
     expect(ref.read(sendProvider), isEmpty);
+  });
+
+  test('a busy recipient remains visible in send history', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final client = _HttpClient()..busyResponses = 1;
+    final ref = RefenaContainer(
+      overrides: [
+        sendRecoveryPreferencesProvider.overrideWithValue(preferences),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {IsolateDiscoveryReportOutboundAction: null},
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    await ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: const [
+            CrossFile(
+              name: 'a.txt',
+              fileType: FileType.text,
+              size: 1,
+              thumbnail: null,
+              asset: null,
+              path: null,
+              bytes: [97],
+              lastModified: null,
+              lastAccessed: null,
+            ),
+          ],
+          background: true,
+        );
+    expect(ref.read(sendHistoryProvider).single.status, SessionStatus.recipientBusy);
+    await Future<void>.delayed(Duration.zero);
+    expect(SendHistoryStore(preferences).read().single.status, SessionStatus.recipientBusy);
   });
 
   test('queued send starts after the first send finishes', () async {
@@ -476,6 +531,120 @@ void main() {
     await second;
     expect(client.prepareCalls, 2);
     expect(ref.read(queuedSendProvider), isEmpty);
+  });
+
+  test('retry refuses an unreadable previously verified source before contacting a standard peer', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    const sessionId = '74146a61-6d07-4381-ab53-bd5465b1d803';
+    await SendRecoveryStore(preferences).save({
+      sessionId: SendSessionState(
+        sessionId: sessionId,
+        remoteSessionId: null,
+        background: true,
+        status: SessionStatus.sending,
+        target: _createDevice(fingerprint: 'target'),
+        files: {
+          'file': SendingFile(
+            file: const FileDto(
+              id: 'file',
+              fileName: 'missing.txt',
+              size: 1,
+              fileType: FileType.text,
+              hash: 'saved-hash',
+              preview: null,
+              metadata: null,
+            ),
+            token: null,
+            thumbnail: null,
+            asset: null,
+            path: '/missing-source',
+            bytes: null,
+            errorMessage: null,
+          ),
+        },
+        hashedFileCount: 1,
+        startTime: null,
+        endTime: null,
+        sendingTasks: [],
+        errorMessage: null,
+      ),
+    });
+    final client = _HttpClient();
+    final ref = RefenaContainer(
+      overrides: [
+        sendRecoveryPreferencesProvider.overrideWithValue(preferences),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {IsolateDiscoveryReportOutboundAction: null},
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    await ref.notifier(sendProvider).resumeSession(sessionId);
+    expect(client.prepareCalls, 0);
+    expect(ref.read(sendProvider)[sessionId]?.status, SessionStatus.finishedWithErrors);
+    expect(ref.read(sendProvider)[sessionId]?.errorMessage, contains('Could not read'));
+  });
+
+  test('retry rejects changed source contents before contacting the receiver', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    const sessionId = '74146a61-6d07-4381-ab53-bd5465b1d803';
+    await SendRecoveryStore(preferences).save({
+      sessionId: SendSessionState(
+        sessionId: sessionId,
+        remoteSessionId: null,
+        background: true,
+        status: SessionStatus.sending,
+        target: _createDevice(fingerprint: 'target'),
+        files: {
+          'file': SendingFile(
+            file: FileDto(
+              id: 'file',
+              fileName: 'a.txt',
+              size: 1,
+              fileType: FileType.text,
+              hash: sha256.convert([97]).toString(),
+              preview: null,
+              metadata: null,
+            ),
+            token: null,
+            thumbnail: null,
+            asset: null,
+            path: null,
+            bytes: const [98],
+            errorMessage: null,
+          ),
+        },
+        hashedFileCount: 1,
+        startTime: null,
+        endTime: null,
+        sendingTasks: [],
+        errorMessage: null,
+      ),
+    });
+    final client = _HttpClient(beamSupported: true);
+    final ref = RefenaContainer(
+      overrides: [
+        sendRecoveryPreferencesProvider.overrideWithValue(preferences),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {IsolateDiscoveryReportOutboundAction: null},
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    await ref.notifier(sendProvider).resumeSession(sessionId);
+    expect(client.prepareCalls, 0);
+    expect(ref.read(sendProvider)[sessionId]?.status, SessionStatus.finishedWithErrors);
+    expect(ref.read(sendProvider)[sessionId]?.errorMessage, contains('source changed'));
   });
 
   test('retry after relaunch reprepares with the saved manifest identity', () async {

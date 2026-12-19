@@ -1,9 +1,9 @@
-import 'dart:async' show unawaited;
 import 'dart:convert' show jsonDecode, utf8;
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/util/native/cache_helper.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
 import 'package:localsend_app/util/native/cross_file_converters.dart';
@@ -14,6 +14,7 @@ import 'package:localsend_isolates/util/content_uri_helper.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:share_handler/share_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -26,6 +27,14 @@ const _uuid = Uuid();
 /// Will stay alive even after a session has been completed to send the same files to another device.
 final selectionPreferencesProvider = Provider<SharedPreferences?>((ref) => null);
 const _basketKey = 'beam.sendingBasket';
+Future<void> _basketSaveQueue = Future.value();
+
+(String, String)? _selectionIdentity(CrossFile file) {
+  final assetId = file.asset?.id ?? SendRecoveryStore.assetIdFromPath(file.path);
+  if (assetId != null) return ('asset', assetId);
+  final path = file.path;
+  return path == null || path.isEmpty ? null : ('path', path);
+}
 
 /// Refena dispatches provider change callbacks only with an attached observer.
 class SelectionPersistenceObserver extends RefenaObserver {
@@ -38,7 +47,7 @@ final selectedSendingFilesProvider = ReduxProvider<SelectedSendingFilesNotifier,
   onChanged: (_, files, ref) {
     final preferences = ref.read(selectionPreferencesProvider);
     if (preferences != null) {
-      unawaited(_saveBasket(preferences, files));
+      _basketSaveQueue = _basketSaveQueue.then((_) => _saveBasket(preferences, files));
     }
   },
 );
@@ -47,7 +56,8 @@ Future<void> _saveBasket(SharedPreferences preferences, List<CrossFile> files) a
   try {
     await preferences.setStringList(_basketKey, [
       for (final file in files)
-        if (file.path != null || file.fileType == FileType.text) file.copyWith(asset: null, thumbnail: null).serialize(),
+        if (file.asset != null || file.path != null || file.fileType == FileType.text)
+          file.copyWith(asset: null, path: file.asset == null ? file.path : SendRecoveryStore.assetPath(file.asset!.id), thumbnail: null).serialize(),
     ]);
   } catch (error) {
     _logger.warning('Could not save sending basket', error);
@@ -66,7 +76,7 @@ class SelectedSendingFilesNotifier extends ReduxNotifier<List<CrossFile>> {
       try {
         final file = CrossFileMapper.deserialize(saved);
         final path = file.path;
-        if (path == null || path.startsWith('content://') || File(path).existsSync()) {
+        if (path == null || path.startsWith('content://') || SendRecoveryStore.assetIdFromPath(path) != null || File(path).existsSync()) {
           files.add(file);
         }
       } catch (error) {
@@ -128,29 +138,45 @@ class UpdateMessageAction extends ReduxAction<SelectedSendingFilesNotifier, List
   }
 }
 
-/// Adds a binary file to the list.
-/// During the sending process, the file will be read from the memory.
-class AddBinaryAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
+/// Stages a clipboard file so the selection can survive an app restart.
+class AddBinaryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final Uint8List bytes;
   final FileType fileType;
   final String fileName;
+  final Directory? supportDirectory;
 
   AddBinaryAction({
     required this.bytes,
     required this.fileType,
     required this.fileName,
+    this.supportDirectory,
   });
 
   @override
-  List<CrossFile> reduce() {
+  Future<List<CrossFile>> reduce() async {
+    final support = supportDirectory ?? await getApplicationSupportDirectory();
+    final root = await Directory(p.join(support.path, 'beam-clipboard')).create(recursive: true);
+    final staging = await root.createTemp();
+    final safeName = p.basename(fileName);
+    if (safeName.isEmpty || safeName == '.' || safeName == '..') {
+      await staging.delete(recursive: true);
+      throw ArgumentError.value(fileName, 'fileName');
+    }
+    final path = p.join(staging.path, safeName);
+    try {
+      await File(path).writeAsBytes(bytes, flush: true);
+    } catch (_) {
+      await staging.delete(recursive: true);
+      rethrow;
+    }
     final file = CrossFile(
-      name: fileName,
+      name: safeName,
       fileType: fileType,
       size: bytes.length,
-      thumbnail: fileType == FileType.image ? bytes : null,
+      thumbnail: null,
       asset: null,
-      path: null,
-      bytes: bytes,
+      path: path,
+      bytes: null,
       lastModified: null,
       lastAccessed: null,
     );
@@ -175,13 +201,14 @@ class AddFilesAction<T> extends AsyncReduxAction<SelectedSendingFilesNotifier, L
   @override
   Future<List<CrossFile>> reduce() async {
     final newFiles = <CrossFile>[];
+    final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
     for (final file in files) {
       // we do it sequential because there are bugs
       //  https://github.com/fluttercandies/flutter_photo_manager/issues/589
 
       final crossFile = await converter(file);
-      final isAlreadySelect = state.any((element) => element.isSameFile(otherFile: crossFile));
-      if (!isAlreadySelect) {
+      final key = _selectionIdentity(crossFile);
+      if (key == null || selected.add(key)) {
         newFiles.add(crossFile);
       }
     }
@@ -202,9 +229,10 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
   Future<List<CrossFile>> reduce() async {
     _logger.info('Reading files in $directoryPath');
     final newFiles = <CrossFile>[];
+    final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
     final directoryName = p.basename(directoryPath);
     final sendIgnore = SendIgnore();
-    await for (final entity in Directory(directoryPath).list(recursive: true)) {
+    await for (final entity in Directory(directoryPath).list(recursive: true, followLinks: false)) {
       if (entity is File) {
         final innerRelative = p.relative(entity.path, from: directoryPath).replaceAll('\\', '/');
         final relative = '$directoryName/$innerRelative';
@@ -235,8 +263,7 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
           lastAccessed: metadata?.accessed,
         );
 
-        final isAlreadySelect = state.any((element) => element.isSameFile(otherFile: file));
-        if (!isAlreadySelect) {
+        if (selected.add(('path', entity.path))) {
           newFiles.add(file);
         }
       }
@@ -258,6 +285,7 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
   @override
   Future<List<CrossFile>> reduce() async {
     final newFiles = <CrossFile>[];
+    final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
     _logger.info('Reading files in ${result.directoryUri}');
 
     final basePath = ContentUriHelper.getPathFromTreeUri(result.directoryUri);
@@ -297,8 +325,7 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
         lastAccessed: null,
       );
 
-      final isAlreadySelect = state.any((element) => element.isSameFile(otherFile: crossFile));
-      if (!isAlreadySelect) {
+      if (selected.add(('path', file.uri))) {
         newFiles.add(crossFile);
       }
     }

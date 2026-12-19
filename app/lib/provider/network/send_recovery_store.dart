@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/send/sending_file.dart';
 import 'package:localsend_isolates/model/device.dart';
@@ -19,6 +20,15 @@ class SendRecoveryStore {
   static const key = 'beam.sendRecovery.v1';
   static const _assetPrefix = 'beam-asset-id:';
 
+  static String assetPath(String id) => '$_assetPrefix${Uri.encodeComponent(id)}';
+
+  static bool _recoverableStatus(SessionStatus status) => const {
+    SessionStatus.waiting,
+    SessionStatus.sending,
+    SessionStatus.paused,
+    SessionStatus.finishedWithErrors,
+  }.contains(status);
+
   static String? assetIdFromPath(String? path) =>
       path?.startsWith(_assetPrefix) == true ? Uri.decodeComponent(path!.substring(_assetPrefix.length)) : null;
 
@@ -27,6 +37,27 @@ class SendRecoveryStore {
     final file = await entity?.originFile;
     if (entity == null || file == null) return null;
     return (entity: entity, path: file.path, size: await File(file.path).length());
+  }
+
+  /// Resolves photo IDs before handing selected files to browser sharing.
+  static Future<List<CrossFile>> reopenSelectedAssets(
+    List<CrossFile> files, {
+    Future<({AssetEntity entity, String path, int size})?> Function(String id)? lookup,
+  }) async {
+    final resolver = lookup ?? _lookupAsset;
+    final reopened = <CrossFile>[];
+    for (final file in files) {
+      final id = file.asset?.id ?? assetIdFromPath(file.path);
+      if (id == null) {
+        reopened.add(file);
+        continue;
+      }
+      final source = await resolver(id);
+      if (source == null) throw FileSystemException('Photo library asset is no longer available', id);
+      if (source.size != file.size) throw FileSystemException('Photo library asset changed size', id);
+      reopened.add(file.copyWith(asset: source.entity, path: source.path));
+    }
+    return reopened;
   }
 
   /// Reopens photo-library sources from their stable IDs before retrying.
@@ -98,19 +129,20 @@ class SendRecoveryStore {
             token: null,
             thumbnail: null,
             asset: null,
-            path: saved['assetId'] is String ? '$_assetPrefix${Uri.encodeComponent(saved['assetId'] as String)}' : saved['path'] as String?,
+            path: saved['assetId'] is String ? assetPath(saved['assetId'] as String) : saved['path'] as String?,
             bytes: (saved['bytes'] as List<dynamic>?)?.cast<int>(),
             errorMessage: null,
           );
         }
         if (files.isEmpty) continue;
         final status = SessionStatus.values.byName(record['status'] as String);
+        if (!_recoverableStatus(status)) continue;
         final sessionId = record['sessionId'] as String;
         restored[sessionId] = SendSessionState(
           sessionId: sessionId,
           remoteSessionId: null,
           background: true,
-          status: status == SessionStatus.finished ? status : SessionStatus.finishedWithErrors,
+          status: SessionStatus.finishedWithErrors,
           target: target,
           files: files,
           hashedFileCount: files.length,
@@ -130,8 +162,12 @@ class SendRecoveryStore {
     final encoded = <String>[];
     for (final session in sessions.values) {
       final target = session.target;
-      if (target.ip == null || session.files.isEmpty || session.status == SessionStatus.canceledBySender) continue;
-      if (!session.files.values.every((file) => file.path != null || (file.bytes != null && file.bytes!.length <= 1024 * 1024))) continue;
+      if (target.ip == null || session.files.isEmpty || !_recoverableStatus(session.status)) continue;
+      if (!session.files.values.every(
+        (file) => file.asset != null || file.path != null || (file.bytes != null && file.bytes!.length <= 1024 * 1024),
+      )) {
+        continue;
+      }
       try {
         encoded.add(
           jsonEncode({

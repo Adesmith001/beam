@@ -316,15 +316,21 @@ Future<void> _pickClipboard(BuildContext context, Ref ref) async {
     final now = DateTime.now();
     final fileName =
         'clipboard_${now.year}-${now.month.twoDigitString}-${now.day.twoDigitString}_${now.hour.twoDigitString}-${now.minute.twoDigitString}.$imageType';
-    ref
-        .redux(selectedSendingFilesProvider)
-        .dispatch(
-          AddBinaryAction(
-            bytes: currImage,
-            fileType: FileType.image,
-            fileName: fileName,
-          ),
-        );
+    try {
+      await ref
+          .redux(selectedSendingFilesProvider)
+          .dispatchAsync(
+            AddBinaryAction(
+              bytes: currImage,
+              fileType: FileType.image,
+              fileName: fileName,
+            ),
+          );
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.general.error)));
+      }
+    }
     return;
   }
 

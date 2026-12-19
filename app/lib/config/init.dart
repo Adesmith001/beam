@@ -167,7 +167,7 @@ Future<RefenaContainer> preInit(List<String> args) async {
     overrides: [
       persistenceProvider.overrideWithValue(persistenceService),
       sendRecoveryPreferencesProvider.overrideWithValue(sendRecoveryPreferences),
-      if (checkPlatformCanReceiveShareIntent()) selectionPreferencesProvider.overrideWithValue(sendRecoveryPreferences),
+      selectionPreferencesProvider.overrideWithValue(sendRecoveryPreferences),
       deviceRawInfoProvider.overrideWithValue(await getDeviceInfo()),
       appArgumentsProvider.overrideWithValue(args),
       tvProvider.overrideWithValue(await checkIfTv()),

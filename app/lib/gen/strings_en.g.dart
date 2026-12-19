@@ -310,6 +310,15 @@ class Translations$beam$en {
   /// en: 'Clipboard text is too large to add'
   String get clipboardTooLarge => 'Clipboard text is too large to add';
 
+  /// en: 'Browser receiving is available for 15 minutes. Close this page to stop access sooner.'
+  String get browserReceiveExpiry => 'Browser receiving is available for 15 minutes. Close this page to stop access sooner.';
+
+  /// en: 'Browser receiving has expired. Open a new link to receive more files.'
+  String get browserReceiveExpired => 'Browser receiving has expired. Open a new link to receive more files.';
+
+  /// en: 'Stop browser receiving'
+  String get stopBrowserReceiving => 'Stop browser receiving';
+
   /// en: 'Add to favorites'
   String get addToFavorites => 'Add to favorites';
 

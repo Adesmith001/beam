@@ -1,5 +1,6 @@
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/persistence/favorite_device.dart';
 import 'package:localsend_app/model/send_mode.dart';
@@ -12,8 +13,10 @@ import 'package:localsend_app/provider/local_ip_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/scan_facade.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:localsend_app/widget/dialogs/add_file_dialog.dart';
 import 'package:localsend_app/widget/dialogs/address_input_dialog.dart';
 import 'package:localsend_app/widget/dialogs/favorite_dialog.dart';
@@ -21,6 +24,20 @@ import 'package:localsend_isolates/model/device.dart';
 import 'package:localsend_isolates/model/session_status.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
+
+/// Match a transfer to the same recipient even if its network address changes.
+bool sameSendRecipient(Device a, Device b) {
+  if (a.fingerprint.isNotEmpty && b.fingerprint.isNotEmpty) {
+    return a.fingerprint.toUpperCase() == b.fingerprint.toUpperCase();
+  }
+  if (a.fingerprint.isNotEmpty || b.fingerprint.isNotEmpty) {
+    return false;
+  }
+  if (a.signalingId != null && b.signalingId != null) {
+    return a.signalingId == b.signalingId;
+  }
+  return a.ip != null && a.ip == b.ip && a.port == b.port;
+}
 
 class SendTabVm {
   final SendMode sendMode;
@@ -133,14 +150,18 @@ final sendTabVmProvider = ViewProvider((ref) {
         if (files.isEmpty || !context.mounted) {
           return;
         }
+        try {
+          files = await SendRecoveryStore.reopenSelectedAssets(files);
+        } catch (_) {
+          if (context.mounted) context.showSnackBar(t.beam.fileUnavailable);
+          return;
+        }
+        if (!context.mounted) return;
         await context.push(() => WebSharePage(files: files));
         return;
       }
 
       await ref.notifier(settingsProvider).setSendMode(mode);
-      if (mode != SendMode.multiple) {
-        ref.notifier(sendProvider).clearAllSessions();
-      }
     },
     onTapDevice: (context, device) async {
       var files = selectedFiles;
@@ -166,7 +187,7 @@ final sendTabVmProvider = ViewProvider((ref) {
           );
     },
     onTapDeviceMultiSend: (context, device) async {
-      final session = ref.read(sendProvider).values.firstWhereOrNull((s) => s.target.ip == device.ip);
+      final session = ref.read(sendProvider).values.firstWhereOrNull((s) => sameSendRecipient(s.target, device));
       if (session != null) {
         if (session.status == SessionStatus.waiting) {
           ref.notifier(sendProvider).setBackground(session.sessionId, false);

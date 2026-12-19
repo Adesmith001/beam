@@ -3,14 +3,14 @@ version: 1
 script:
   # Workaround for error in Github Actions (https://github.com/AppImageCrafters/appimage-builder/issues/271)
   - which mksquashfs || apt install squashfs-tools
-  - install -Dm644 support/build/appimage/org.localsend.localsend_app.desktop AppDir/usr/share/applications/org.localsend.localsend_app.desktop
+  - install -Dm644 support/build/appimage/com.adesmith001.beam.desktop AppDir/usr/share/applications/com.adesmith001.beam.desktop
 
 AppDir:
   path: AppDir
   app_info:
-    id: org.localsend.localsend_app
-    name: LocalSend
-    icon: localsend
+    id: com.adesmith001.beam
+    name: Beam
+    icon: beam
     version: 1.19.1
     exec: localsend_app
     exec_args: $@
@@ -66,5 +66,5 @@ AppDir:
 #      command: ./AppRun
 AppImage:
   arch: arm_64
-  file_name: !ENV 'LocalSend-${APP_VERSION}-linux-arm-64.AppImage'
-  update-information: gh-releases-zsync|localsend|localsend|latest|LocalSend-*-linux-arm-64.AppImage.zsync
+  file_name: !ENV 'Beam-${APP_VERSION}-linux-arm-64.AppImage'
+  update-information: gh-releases-zsync|Adesmith001|beam|latest|Beam-*-linux-arm-64.AppImage.zsync

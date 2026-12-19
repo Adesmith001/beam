@@ -1,10 +1,26 @@
+import 'dart:io';
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
+import 'package:localsend_app/util/native/channel/android_channel.dart' as android;
+import 'package:localsend_isolates/model/file_type.dart';
+import 'package:localsend_isolates/rust/api/model.dart' show FileMetadata;
+import 'package:localsend_isolates/rust/frb_generated.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:wechat_assets_picker/wechat_assets_picker.dart';
+
+class _MetadataApi extends Fake implements RustLibApi {
+  @override
+  Future<FileMetadata?> crateApiMetadataReadFileMetadata({required String path}) async => null;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => RustLib.initMock(api: _MetadataApi()));
 
   test('the basket restores selection across container restarts', () async {
     SharedPreferences.setMockInitialValues({});
@@ -15,8 +31,142 @@ void main() {
     );
 
     final first = createContainer();
+    first.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: 'Old'));
     first.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: 'Beam'));
+    await Future<void>.delayed(Duration.zero);
     final restored = createContainer();
-    expect(restored.read(selectedSendingFilesProvider).single.bytes, 'Beam'.codeUnits);
+    expect(restored.read(selectedSendingFilesProvider).map((file) => file.bytes).toList(), ['Old'.codeUnits, 'Beam'.codeUnits]);
   });
+
+  test('the basket restores a photo by library ID instead of its temporary path', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    RefenaContainer createContainer() => RefenaContainer(
+      observers: [SelectionPersistenceObserver()],
+      overrides: [selectionPreferencesProvider.overrideWithValue(preferences)],
+    );
+    final first = createContainer();
+    final asset = AssetEntity(id: 'photo:1', typeInt: 1, width: 1, height: 1);
+    final photo = CrossFile(
+      name: 'photo.jpg',
+      fileType: FileType.image,
+      size: 3,
+      thumbnail: null,
+      asset: asset,
+      path: '/temporary/photo.jpg',
+      bytes: null,
+      lastModified: null,
+      lastAccessed: null,
+    );
+    await first.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: [photo, photo], converter: Future.value));
+    expect(first.read(selectedSendingFilesProvider), hasLength(1));
+    await Future<void>.delayed(Duration.zero);
+    final restored = createContainer();
+    final saved = restored.read(selectedSendingFilesProvider).single;
+    expect(SendRecoveryStore.assetIdFromPath(saved.path), 'photo:1');
+    expect(saved.asset, isNull);
+    final reopened = await SendRecoveryStore.reopenSelectedAssets(
+      [saved],
+      lookup: (_) async => (entity: asset, path: '/new/photo.jpg', size: 3),
+    );
+    expect(reopened.single.path, '/new/photo.jpg');
+    await expectLater(SendRecoveryStore.reopenSelectedAssets([saved], lookup: (_) async => null), throwsA(isA<FileSystemException>()));
+  });
+
+  test('distinct pathless photos and in-memory files remain selected', () async {
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    CrossFile file(String name, {AssetEntity? asset}) => CrossFile(
+      name: name,
+      fileType: FileType.image,
+      size: 1,
+      thumbnail: null,
+      asset: asset,
+      path: null,
+      bytes: asset == null ? [1] : null,
+      lastModified: null,
+      lastAccessed: null,
+    );
+    final first = file('one.jpg', asset: AssetEntity(id: 'one', typeInt: 1, width: 1, height: 1));
+    final second = file('two.jpg', asset: AssetEntity(id: 'two', typeInt: 1, width: 1, height: 1));
+    await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsync(
+          AddFilesAction(files: [first, second, first, file('three.png'), file('four.png')], converter: Future.value),
+        );
+    expect(ref.read(selectedSendingFilesProvider).map((item) => item.name), ['one.jpg', 'two.jpg', 'three.png', 'four.png']);
+  });
+
+  test('clipboard images are staged and restored after restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final support = await Directory.systemTemp.createTemp('beam-clipboard-test-');
+    addTearDown(() => support.delete(recursive: true));
+    RefenaContainer createContainer() => RefenaContainer(
+      observers: [SelectionPersistenceObserver()],
+      overrides: [selectionPreferencesProvider.overrideWithValue(preferences)],
+    );
+    final first = createContainer();
+    addTearDown(first.disposeContainer);
+    await first
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsync(
+          AddBinaryAction(bytes: Uint8List.fromList([1, 2, 3]), fileType: FileType.image, fileName: 'clipboard.png', supportDirectory: support),
+        );
+    await Future<void>.delayed(Duration.zero);
+    final restored = createContainer();
+    addTearDown(restored.disposeContainer);
+    final item = restored.read(selectedSendingFilesProvider).single;
+    expect(item.name, 'clipboard.png');
+    expect(item.bytes, isNull);
+    expect(await File(item.path!).readAsBytes(), [1, 2, 3]);
+  });
+
+  test('an Android folder selection keeps relative paths and ignores repeated documents', () async {
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    const folder = 'content://com.android.externalstorage.documents/tree/primary%3ADocuments';
+    const uri = '$folder/document/primary%3ADocuments%2FTest.pdf';
+    final item = android.FileInfo(name: 'Test.pdf', size: 12, uri: uri, lastModified: null);
+    final result = android.PickDirectoryResult(directoryUri: folder, files: [item, item]);
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddAndroidDirectoryAction(result));
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddAndroidDirectoryAction(result));
+    final selected = ref.read(selectedSendingFilesProvider);
+    expect(selected, hasLength(1));
+    expect(selected.single.name, 'Documents/Test.pdf');
+    expect(selected.single.path, uri);
+  });
+
+  test('folder selections retain nested paths and do not add the same files twice', () async {
+    final root = await Directory.systemTemp.createTemp('beam-folder-test-');
+    addTearDown(() async => root.delete(recursive: true));
+    final selected = await Directory('${root.path}/selected').create();
+    final nested = await Directory('${selected.path}/nested').create();
+    await File('${selected.path}/one.txt').writeAsString('one');
+    await File('${nested.path}/two.txt').writeAsString('two');
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(selected.path));
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(selected.path));
+    expect(ref.read(selectedSendingFilesProvider).map((item) => item.name).toSet(), {'selected/one.txt', 'selected/nested/two.txt'});
+    expect(ref.read(selectedSendingFilesProvider), hasLength(2));
+  });
+
+  test(
+    'folder selection does not follow links outside the selected folder',
+    () async {
+      final root = await Directory.systemTemp.createTemp('beam-folder-test-');
+      addTearDown(() async => root.delete(recursive: true));
+      final selected = await Directory('${root.path}/selected').create();
+      final outside = await Directory('${root.path}/outside').create();
+      await File('${selected.path}/inside.txt').writeAsString('inside');
+      await File('${outside.path}/outside.txt').writeAsString('outside');
+      await Link('${selected.path}/link').create(outside.path);
+      final ref = RefenaContainer();
+      addTearDown(ref.disposeContainer);
+      await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(selected.path));
+      expect(ref.read(selectedSendingFilesProvider).map((item) => item.name), ['selected/inside.txt']);
+    },
+    skip: Platform.isWindows ? 'Creating symbolic links requires Windows developer privileges' : false,
+  );
 }

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:localsend_app/config/theme.dart';
@@ -21,7 +23,7 @@ import 'package:routerino/routerino.dart';
 
 final _logger = Logger('WebSharePage');
 
-enum _ServerState { initializing, running, error, stopping }
+enum _ServerState { initializing, running, error, stopping, expired }
 
 /// Shares a link with web browsers, in one of two modes:
 /// - send: offers [WebSharePage.files] for download.
@@ -40,9 +42,13 @@ class WebSharePage extends StatefulWidget {
 }
 
 class _WebSharePageState extends State<WebSharePage> with Refena {
+  static const _receiveAccessDuration = Duration(minutes: 15);
+
   _ServerState _stateEnum = _ServerState.initializing;
   bool _encrypted = false;
   String? _initializedError;
+  DateTime? _expiresAt;
+  Timer? _expiryTimer;
 
   bool get _sendMode => widget.files != null;
 
@@ -52,6 +58,38 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _init(encrypted: false);
     });
+  }
+
+  @override
+  void dispose() {
+    _expiryTimer?.cancel();
+    super.dispose();
+  }
+
+  Future<void> _expireReceiveAccess() async {
+    // An initialization already in flight checks the same deadline after its restart.
+    if (!mounted ||
+        _sendMode ||
+        _stateEnum == _ServerState.initializing ||
+        _stateEnum == _ServerState.expired ||
+        _stateEnum == _ServerState.stopping) {
+      return;
+    }
+    setState(() => _stateEnum = _ServerState.stopping);
+    try {
+      await _revertServerState();
+      if (mounted) {
+        setState(() => _stateEnum = _ServerState.expired);
+      }
+    } catch (e) {
+      _logger.warning('Failed to expire browser receive access', e);
+      if (mounted) {
+        setState(() {
+          _stateEnum = _ServerState.error;
+          _initializedError = e.toString();
+        });
+      }
+    }
   }
 
   void _init({required bool encrypted}) async {
@@ -91,6 +129,20 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
               web: WebShareUpload(pin: webPin),
             );
       }
+      if (!mounted) {
+        return;
+      }
+      if (!_sendMode) {
+        _expiresAt ??= DateTime.now().add(_receiveAccessDuration);
+        _expiryTimer?.cancel();
+        final remaining = _expiresAt!.difference(DateTime.now());
+        if (remaining <= Duration.zero) {
+          setState(() => _stateEnum = _ServerState.running);
+          await _expireReceiveAccess();
+          return;
+        }
+        _expiryTimer = Timer(remaining, _expireReceiveAccess);
+      }
       setState(() {
         _stateEnum = _ServerState.running;
       });
@@ -106,32 +158,32 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
 
   /// Web share uses unencrypted http by default, so we need to revert to the previous state.
   Future<void> _revertServerState() async {
+    _expiryTimer?.cancel();
     await ref.notifier(serverProvider).restartServerFromSettings();
+  }
+
+  Future<void> _stopAndLeave() async {
+    if (_stateEnum == _ServerState.initializing || _stateEnum == _ServerState.stopping) {
+      return;
+    }
+    setState(() => _stateEnum = _ServerState.stopping);
+    await sleepAsync(250);
+    try {
+      await _revertServerState();
+    } catch (e) {
+      _logger.warning('Failed to restore the server', e);
+    }
+    await sleepAsync(250);
+    if (mounted) {
+      context.pop();
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     return PopScope(
       onPopInvokedWithResult: (_, _) async {
-        if (_stateEnum == _ServerState.initializing || _stateEnum == _ServerState.stopping) {
-          return;
-        }
-
-        setState(() {
-          _stateEnum = _ServerState.stopping;
-        });
-        await sleepAsync(250);
-        try {
-          // Also needed in the error state: the failed restart already stopped the old server.
-          await _revertServerState();
-        } catch (e) {
-          _logger.warning('Failed to restore the server', e);
-        }
-        await sleepAsync(250);
-
-        if (context.mounted) {
-          context.pop();
-        }
+        await _stopAndLeave();
       },
       canPop: false,
       child: Scaffold(
@@ -154,6 +206,14 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
                         _stateEnum == _ServerState.initializing ? t.webSharePage.loading : t.webSharePage.stopping,
                         style: Theme.of(context).textTheme.titleLarge,
                       ),
+                    ),
+                  ] else if (_stateEnum == _ServerState.expired) ...[
+                    const Icon(Icons.timer_off_outlined, size: 48),
+                    const SizedBox(height: 10),
+                    Center(child: Text(t.beam.browserReceiveExpired)),
+                    const SizedBox(height: 20),
+                    Center(
+                      child: OutlinedButton(onPressed: _stopAndLeave, child: Text(t.general.close)),
                     ),
                   ] else if (_initializedError != null) ...[
                     const Icon(Icons.error_outline, size: 48, color: Colors.red),
@@ -183,6 +243,16 @@ class _WebSharePageState extends State<WebSharePage> with Refena {
             return ResponsiveListView(
               padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 20),
               children: [
+                if (!_sendMode && _expiresAt != null) ...[
+                  Text(t.beam.browserReceiveExpiry),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: _stopAndLeave,
+                    icon: const Icon(Icons.stop_circle_outlined),
+                    label: Text(t.beam.stopBrowserReceiving),
+                  ),
+                  const SizedBox(height: 15),
+                ],
                 Text(t.webSharePage.openLink(n: networkState.localIps.length), style: Theme.of(context).textTheme.titleMedium),
                 const SizedBox(height: 10),
                 Card(

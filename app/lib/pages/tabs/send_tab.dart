@@ -232,7 +232,7 @@ class SendTab extends StatelessWidget {
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10, left: _horizontalPadding, right: _horizontalPadding),
                 child: Hero(
-                  tag: 'device-${device.ip}',
+                  tag: 'device-${device.fingerprint}-${device.signalingId}-${device.ip}-${device.port}',
                   child: vm.sendMode == SendMode.multiple
                       ? _MultiSendDeviceListTile(
                           device: device,
@@ -552,7 +552,7 @@ class _MultiSendDeviceListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ref = context.ref;
-    final session = ref.watch(sendProvider).values.firstWhereOrNull((s) => s.target.ip == device.ip);
+    final session = ref.watch(sendProvider).values.firstWhereOrNull((s) => sameSendRecipient(s.target, device));
     final String? info;
     final double? progress;
     if (session != null) {

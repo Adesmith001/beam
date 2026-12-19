@@ -1,22 +1,22 @@
+use crate::http::beam::checkpoint::{Checkpoint, CHUNK_SIZE};
 use crate::http::beam::UploadStatus;
-use crate::http::beam::checkpoint::{CHUNK_SIZE, Checkpoint};
 use crate::http::dto_v2::{
     InfoResponseDtoV2, PrepareUploadRequestDtoV2, PrepareUploadResponseDtoV2, RegisterDtoV2,
     RegisterResponseDtoV2,
 };
-use crate::http::server::PeerIp;
 use crate::http::server::common::collect_to_json::{
     CollectToJson, PREPARE_UPLOAD_BODY_LIMIT, SMALL_JSON_BODY_LIMIT,
 };
 use crate::http::server::common::error::AppError;
 use crate::http::server::common::pin::check_pin;
 use crate::http::server::common::query::parse_query;
-use crate::http::server::common::response::{BoxedBody, JsonResponse, empty_body};
+use crate::http::server::common::response::{empty_body, BoxedBody, JsonResponse};
 use crate::http::server::common::save::{FileTimestamps, FileUploadTarget, SaveResult};
 use crate::http::server::common::session::{
     FileStatusV2, PendingSessionV2, SessionFileV2, SessionStateV2, UploadSessionV2,
 };
-use crate::http::server::{AppState, RequestClientInfo, V2State, common};
+use crate::http::server::PeerIp;
+use crate::http::server::{common, AppState, RequestClientInfo, V2State};
 use crate::model::discovery::PROTOCOL_VERSION_V2;
 use crate::model::transfer::FileDto;
 use crate::util::filename;
@@ -252,6 +252,9 @@ pub(crate) async fn prepare_upload(
     client_info: RequestClientInfo,
     use_beam_manifest: bool,
 ) -> Result<Response<BoxedBody>, AppError> {
+    if client_info.cert.is_none() && state.web.share.upload_expired() {
+        return Err(AppError::Status(StatusCode::FORBIDDEN));
+    }
     let v2 = require_v2(&state)?;
     let query = parse_query(req.uri().query());
 
@@ -474,6 +477,9 @@ pub(crate) async fn upload(
     state: AppState,
     client_info: RequestClientInfo,
 ) -> Result<Response<BoxedBody>, AppError> {
+    if client_info.cert.is_none() && state.web.share.upload_expired() {
+        return Err(AppError::Status(StatusCode::FORBIDDEN));
+    }
     let v2 = require_v2(&state)?;
     let query = parse_query(req.uri().query());
 

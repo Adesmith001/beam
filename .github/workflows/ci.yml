@@ -9,6 +9,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   FLUTTER_VERSION: "3.41.9"
 
@@ -99,6 +103,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+      - name: Check AppImage build script
+        run: bash support/scripts/test_linux_appimage_script.sh
       - name: Extract version from pubspec.yaml
         id: pubspec_version
         run: |
@@ -186,6 +192,102 @@ jobs:
             echo "Toolchain versions match."
           fi
 
+  linux-build:
+    name: Linux debug build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libayatana-appindicator3-dev libsecret-1-dev
+      - name: Set up Flutter
+        uses: flutter-actions/setup-flutter@v4
+        with:
+          version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - name: Set up Rust
+        run: rustup toolchain install --profile minimal
+      - name: Build Linux debug bundle
+        working-directory: app
+        run: flutter build linux --debug
+      - name: Archive Linux debug bundle
+        working-directory: app
+        run: tar -C build/linux/x64/debug/bundle -czf build/beam-linux-debug.tar.gz .
+      - name: Upload Linux debug bundle
+        uses: actions/upload-artifact@v6
+        with:
+          name: beam-linux-debug
+          path: app/build/beam-linux-debug.tar.gz
+          if-no-files-found: error
+
+  macos-build:
+    name: macOS unsigned debug build
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Flutter
+        uses: flutter-actions/setup-flutter@v4
+        with:
+          version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - name: Set up Rust
+        run: rustup toolchain install --profile minimal
+      - name: Prepare Flutter and CocoaPods configuration
+        working-directory: app
+        run: flutter build macos --debug --config-only
+      - name: Build macOS app and share extension without signing
+        working-directory: app
+        run: xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Debug -derivedDataPath build/macos_ci CODE_SIGNING_ALLOWED=NO build
+
+  windows-build:
+    name: Windows debug build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check Windows installer staging
+        run: ./support/scripts/test_windows_installer_script.ps1
+      - name: Install unzip for Flutter setup
+        run: choco install unzip --yes --no-progress
+      - name: Set up Flutter
+        uses: flutter-actions/setup-flutter@v4
+        with:
+          version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - name: Set up Rust
+        run: rustup toolchain install --profile minimal
+      - name: Build Windows debug bundle
+        working-directory: app
+        run: flutter build windows --debug
+      - name: Compile unsigned Windows debug installer
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $payload = Join-Path $env:RUNNER_TEMP 'beam-payload'
+          $result = Join-Path $env:RUNNER_TEMP 'beam-installer'
+          New-Item -ItemType Directory -Path $payload, $result -Force | Out-Null
+          Copy-Item -Path 'app/build/windows/x64/runner/Debug/*' -Destination $payload -Recurse
+          Copy-Item -LiteralPath 'app/assets/packaging/logo.ico' -Destination $payload
+          Copy-Item -Path 'support/build/windows/x64/*' -Destination $payload -Recurse
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          & $compiler "/DPayloadDir=$payload" "/DResultDir=$result" /DSkipSignTool 'support/scripts/compile_windows_exe-inno.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath (Join-Path $result 'beam.exe') -Destination 'app/build/beam-windows-debug-installer.exe'
+      - name: Upload unsigned Windows debug installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: beam-windows-debug-installer-unsigned
+          path: app/build/beam-windows-debug-installer.exe
+          if-no-files-found: error
+      - name: Archive Windows debug bundle
+        working-directory: app
+        run: Compress-Archive -Path 'build/windows/x64/runner/Debug/*' -DestinationPath 'build/beam-windows-debug.zip'
+      - name: Upload Windows debug bundle
+        uses: actions/upload-artifact@v6
+        with:
+          name: beam-windows-debug
+          path: app/build/beam-windows-debug.zip
+          if-no-files-found: error
+
   mobile-build:
     name: Debug build (${{ matrix.platform }})
     strategy:
@@ -240,10 +342,10 @@ jobs:
   merge-check:
     name: Beam CI
     if: ${{ always() }}
-    needs: [format, test, rust, packaging, mobile-build]
+    needs: [format, test, rust, packaging, mobile-build, linux-build, windows-build, macos-build]
     runs-on: ubuntu-latest
     steps:
       - name: Require every CI job to succeed
         env:
           RESULTS: ${{ join(needs.*.result, ',') }}
-        run: test "$RESULTS" = "success,success,success,success,success"
+        run: test "$RESULTS" = "success,success,success,success,success,success,success,success"

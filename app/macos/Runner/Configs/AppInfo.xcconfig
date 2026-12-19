@@ -8,7 +8,7 @@
 PRODUCT_NAME = Beam
 
 // The application's bundle identifier
-PRODUCT_BUNDLE_IDENTIFIER = org.localsend.localsendApp
+PRODUCT_BUNDLE_IDENTIFIER = com.adesmith001.beam
 
 // The copyright displayed in application information
 PRODUCT_COPYRIGHT = Copyright © 2022-2026 Tien Nam Do
