@@ -241,6 +241,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Check Windows installer staging
         run: ./support/scripts/test_windows_installer_script.ps1
+      - name: Install unzip for Flutter setup
+        run: choco install unzip --yes --no-progress
       - name: Set up Flutter
         uses: flutter-actions/setup-flutter@v4
         with:
