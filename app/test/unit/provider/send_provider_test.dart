@@ -433,6 +433,47 @@ void main() {
     expect(ref.read(sendProvider), isEmpty);
   });
 
+  test('a busy recipient remains visible in send history', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final client = _HttpClient()..busyResponses = 1;
+    final ref = RefenaContainer(
+      overrides: [
+        sendRecoveryPreferencesProvider.overrideWithValue(preferences),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {IsolateDiscoveryReportOutboundAction: null},
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    await ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: const [
+            CrossFile(
+              name: 'a.txt',
+              fileType: FileType.text,
+              size: 1,
+              thumbnail: null,
+              asset: null,
+              path: null,
+              bytes: [97],
+              lastModified: null,
+              lastAccessed: null,
+            ),
+          ],
+          background: true,
+        );
+    expect(ref.read(sendHistoryProvider).single.status, SessionStatus.recipientBusy);
+    await Future<void>.delayed(Duration.zero);
+    expect(SendHistoryStore(preferences).read().single.status, SessionStatus.recipientBusy);
+  });
+
   test('queued send starts after the first send finishes', () async {
     final client = _HttpClient();
     final ref = RefenaContainer(

@@ -268,6 +268,16 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         selectedFilesOverride: readySelection,
       );
     } finally {
+      final completed = state[sessionId];
+      if (completed != null &&
+          const {
+            SessionStatus.declined,
+            SessionStatus.recipientBusy,
+            SessionStatus.tooManyAttempts,
+            SessionStatus.canceledBySender,
+          }.contains(completed.status)) {
+        _recordHistory(completed, completed.status);
+      }
       ref.notifier(queuedSendProvider).remove(sessionId);
       turnFinished.complete();
     }

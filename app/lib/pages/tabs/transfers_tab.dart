@@ -114,6 +114,9 @@ class TransfersTab extends StatelessWidget {
     SessionStatus.finishedWithErrors => t.progressPage.total.title.finishedError,
     SessionStatus.canceledBySender => t.progressPage.total.title.canceledSender,
     SessionStatus.canceledByReceiver => t.progressPage.total.title.canceledReceiver,
+    SessionStatus.declined => t.sendPage.rejected,
+    SessionStatus.recipientBusy => t.sendPage.busy,
+    SessionStatus.tooManyAttempts => t.sendPage.tooManyAttempts,
     _ => t.general.finished,
   };
 }
