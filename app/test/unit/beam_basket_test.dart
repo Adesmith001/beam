@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
+import 'package:localsend_app/util/native/channel/android_channel.dart' as android;
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -85,5 +86,20 @@ void main() {
           AddFilesAction(files: [first, second, first, file('three.png'), file('four.png')], converter: Future.value),
         );
     expect(ref.read(selectedSendingFilesProvider).map((item) => item.name), ['one.jpg', 'two.jpg', 'three.png', 'four.png']);
+  });
+
+  test('an Android folder selection keeps relative paths and ignores repeated documents', () async {
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    const folder = 'content://com.android.externalstorage.documents/tree/primary%3ADocuments';
+    const uri = '$folder/document/primary%3ADocuments%2FTest.pdf';
+    final item = android.FileInfo(name: 'Test.pdf', size: 12, uri: uri, lastModified: null);
+    final result = android.PickDirectoryResult(directoryUri: folder, files: [item, item]);
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddAndroidDirectoryAction(result));
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddAndroidDirectoryAction(result));
+    final selected = ref.read(selectedSendingFilesProvider);
+    expect(selected, hasLength(1));
+    expect(selected.single.name, 'Documents/Test.pdf');
+    expect(selected.single.path, uri);
   });
 }
