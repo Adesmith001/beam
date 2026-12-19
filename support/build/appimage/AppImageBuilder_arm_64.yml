@@ -66,5 +66,5 @@ AppDir:
 #      command: ./AppRun
 AppImage:
   arch: arm_64
-  file_name: !ENV 'LocalSend-${APP_VERSION}-linux-arm-64.AppImage'
-  update-information: gh-releases-zsync|localsend|localsend|latest|LocalSend-*-linux-arm-64.AppImage.zsync
+  file_name: !ENV 'Beam-${APP_VERSION}-linux-arm-64.AppImage'
+  update-information: gh-releases-zsync|Adesmith001|beam|latest|Beam-*-linux-arm-64.AppImage.zsync
