@@ -388,6 +388,27 @@ void main() {
     expect(ref.read(selectedSendingFilesProvider).single.bytes, 'hello'.codeUnits);
   });
 
+  test('a launch file that becomes unreadable does not discard later items', () async {
+    final directory = await Directory.systemTemp.createTemp('beam-launch-race-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = await File(p.join(directory.path, 'gone.txt')).create();
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    final errors = <Object>[];
+    final added = await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsyncTakeResult(
+          LoadSelectionFromArgsAction(
+            [file.path, '--text', 'still here'],
+            fileConverter: (_) async => throw const FileSystemException('File disappeared'),
+            onShareError: (error, _) => errors.add(error),
+          ),
+        );
+    expect(added, isTrue);
+    expect(errors, hasLength(1));
+    expect(ref.read(selectedSendingFilesProvider).single.bytes, 'still here'.codeUnits);
+  });
+
   test('folder selections retain nested paths and do not add the same files twice', () async {
     final root = await Directory.systemTemp.createTemp('beam-folder-test-');
     addTearDown(() async => root.delete(recursive: true));

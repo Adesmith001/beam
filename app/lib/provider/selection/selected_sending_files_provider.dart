@@ -453,8 +453,9 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
   final void Function(Object, StackTrace)? onShareError;
   final void Function()? onEmptyFolder;
   final Future<CrossFile> Function(SharedAttachment)? sharedAttachmentConverter;
+  final Future<CrossFile> Function(File)? fileConverter;
 
-  LoadSelectionFromArgsAction(this.args, {this.onShareError, this.onEmptyFolder, this.sharedAttachmentConverter});
+  LoadSelectionFromArgsAction(this.args, {this.onShareError, this.onEmptyFolder, this.sharedAttachmentConverter, this.fileConverter});
 
   @override
   Future<(List<CrossFile>, bool)> reduce() async {
@@ -513,16 +514,16 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
       final file = File(arg);
       final directory = Directory(arg);
 
-      if (file.existsSync()) {
-        await dispatchAsync(
-          AddFilesAction(
-            files: [file],
-            converter: CrossFileConverters.convertFile,
-          ),
-        );
-        filesAdded = true;
-      } else if (directory.existsSync()) {
-        try {
+      try {
+        final previousCount = state.length;
+        if (file.existsSync()) {
+          await dispatchAsync(
+            AddFilesAction(
+              files: [file],
+              converter: fileConverter ?? CrossFileConverters.convertFile,
+            ),
+          );
+        } else if (directory.existsSync()) {
           await dispatchAsync(
             AddDirectoryAction(
               arg,
@@ -530,12 +531,13 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
               onEmptyFolder: (_) => onEmptyFolder?.call(),
             ),
           );
-          filesAdded = true;
-        } on FormatException catch (error, stackTrace) {
-          onShareError?.call(error, stackTrace);
+        } else {
+          throw FileSystemException('File or folder is unavailable', arg);
         }
-      } else {
-        onShareError?.call(FileSystemException('File or folder is unavailable', arg), StackTrace.current);
+        filesAdded = filesAdded || state.length > previousCount;
+      } catch (error, stackTrace) {
+        _logger.warning('Could not import launch item', error, stackTrace);
+        onShareError?.call(error, stackTrace);
       }
     }
 
