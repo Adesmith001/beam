@@ -162,6 +162,14 @@ void main() {
   test('Android folder selection rejects invalid or conflicting paths atomically', () async {
     final ref = RefenaContainer();
     addTearDown(ref.disposeContainer);
+    await expectLater(
+      ref
+          .redux(selectedSendingFilesProvider)
+          .dispatchAsync(
+            AddAndroidDirectoryAction(android.PickDirectoryResult(directoryUri: 'content://provider/invalid', files: [])),
+          ),
+      throwsFormatException,
+    );
     const folder = 'content://com.android.externalstorage.documents/tree/primary%3ADocuments';
     android.FileInfo item(String encoded, String name) => android.FileInfo(
       name: name,

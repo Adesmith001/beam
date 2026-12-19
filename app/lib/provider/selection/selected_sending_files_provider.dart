@@ -342,19 +342,16 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
     final newFiles = <CrossFile>[];
     final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
     _logger.info('Reading files in ${result.directoryUri}');
-    if (result.files.isEmpty || result.hasEmptyFolders) onEmptyFolder?.call();
-
     final basePath = ContentUriHelper.getPathFromTreeUri(result.directoryUri);
     if (basePath == null) {
-      _logger.warning('Could not get base path from ${result.directoryUri}');
-      return state;
+      throw const FormatException('Cannot determine the selected folder path');
     }
     final folderName = ContentUriHelper.getEntityNameFromPath(basePath);
     if (folderName == null) {
-      _logger.warning('Could not get folder name from $basePath');
-      return state;
+      throw const FormatException('Cannot determine the selected folder name');
     }
     if (!isTransferableFolderComponent(folderName)) throw const FormatException('Invalid folder name');
+    if (result.files.isEmpty || result.hasEmptyFolders) onEmptyFolder?.call();
     final names = <String, String>{};
     final directoryNames = <String, String>{};
 

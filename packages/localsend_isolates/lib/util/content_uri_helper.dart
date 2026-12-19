@@ -35,19 +35,12 @@ class ContentUriHelper {
     required String folderName,
     required String uri,
   }) {
-    final withoutFolder = uri.replaceFirst(folderContentUri, '');
-    String fileUri = withoutFolder;
-    if (withoutFolder.startsWith('/document/')) {
-      fileUri = withoutFolder.substring(10);
-    }
-
-    final decoded = Uri.decodeComponent(fileUri);
-    final withoutBasePath = decoded.replaceFirst(basePath, '');
-    if (withoutBasePath.startsWith('/')) {
-      return '$folderName$withoutBasePath';
-    } else {
-      return '$folderName/$withoutBasePath';
-    }
+    final prefix = '$folderContentUri/document/';
+    if (!uri.startsWith(prefix)) return null;
+    final decoded = Uri.decodeComponent(uri.substring(prefix.length));
+    final parentPrefix = basePath.endsWith(':') ? basePath : '$basePath/';
+    if (!decoded.startsWith(parentPrefix) || decoded.length == parentPrefix.length) return null;
+    return '$folderName/${decoded.substring(parentPrefix.length)}';
   }
 
   /// Converts

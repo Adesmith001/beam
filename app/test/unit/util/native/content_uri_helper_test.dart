@@ -49,6 +49,25 @@ void main() {
   });
 
   group('guessRelativePathFromPickedFileContentUri', () {
+    test('rejects document IDs outside the selected folder', () {
+      const folder = 'content://provider/tree/primary%3ADocuments';
+      for (final uri in [
+        '$folder/document/primary%3ADocumentsElsewhere%2Fsecret.txt',
+        '$folder/document/primary%3AOther%2Ffile.txt',
+        'content://other/tree/primary%3ADocuments/document/primary%3ADocuments%2Ffile.txt',
+      ]) {
+        expect(
+          ContentUriHelper.guessRelativePathFromPickedFileContentUri(
+            folderContentUri: folder,
+            basePath: 'primary:Documents',
+            folderName: 'Documents',
+            uri: uri,
+          ),
+          isNull,
+        );
+      }
+    });
+
     test('should return the relative path from the picked file content uri', () {
       expect(
         ContentUriHelper.guessRelativePathFromPickedFileContentUri(
