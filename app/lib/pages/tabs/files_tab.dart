@@ -361,6 +361,12 @@ class FilesTab extends StatelessWidget {
                   onTap: () async => _addClipboardText(context),
                 ),
                 ListTile(
+                  leading: Icon(Icons.paste, color: colors.primary),
+                  title: Text(t.sendTab.picker.clipboard),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async => ref.global.dispatchAsync(PickFileAction(option: FilePickerOption.clipboard, context: context)),
+                ),
+                ListTile(
                   leading: Icon(Icons.history, color: colors.primary),
                   title: Text(t.receiveHistoryPage.title),
                   trailing: const Icon(Icons.chevron_right),
