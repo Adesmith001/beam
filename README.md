@@ -49,6 +49,10 @@ fvm flutter build ios --debug --no-codesign
 
 To install and run Beam on an iPhone, open `ios/Runner.xcworkspace` in Xcode and select your Apple Development team under **Signing & Capabilities** for both Runner and ShareExtension. Register `com.adesmith001.beam`, `com.adesmith001.beam.ShareExtension`, and the shared app group `group.com.adesmith001.beam` on that team. The Runner provisioning profile must cover the capabilities in [Runner.entitlements](app/ios/Runner/Runner.entitlements), including multicast networking for nearby device discovery.
 
+### macOS development
+
+The macOS build is still under development. For a signed build, configure `BEAM_APPLE_TEAM_ID` as an Xcode build setting for both Runner and ShareExtension, and provision their Beam bundle IDs and the team-prefixed `com.adesmith001.beam.shared_group` app group. Build and test the share extension with that team; the project does not include signing credentials.
+
 ## Contributing
 
 See the [Beam contribution guide](CONTRIBUTING.md) for the branch workflow, development checks, and how to report issues.
