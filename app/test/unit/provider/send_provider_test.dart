@@ -420,6 +420,9 @@ void main() {
     );
     await first;
     await second;
+    await Future<void>.delayed(Duration.zero);
+    final cancelled = SendHistoryStore(preferences).read().where((entry) => entry.id == queued.single.id).single;
+    expect(cancelled.status, SessionStatus.canceledBySender);
     expect(client.prepareCalls, 1);
     expect(ref.read(sendProvider), isEmpty);
   });

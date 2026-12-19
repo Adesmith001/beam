@@ -249,6 +249,10 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
   /// Removes a job that has not yet started contacting its receiver.
   void cancelQueuedSession(String sessionId) {
     if (!ref.read(queuedSendProvider).any((job) => job.id == sessionId)) return;
+    final session = state[sessionId];
+    if (session != null) {
+      _recordHistory(session, SessionStatus.canceledBySender);
+    }
     _cancelledQueued.add(sessionId);
     ref.notifier(queuedSendProvider).remove(sessionId);
     state = state.removeSession(ref, sessionId);
