@@ -54,7 +54,7 @@ static const guint kRenderCheckSeconds = 3;
 
 // Returns the directory next to the executable in portable mode (settings.json
 // next to the executable, see shared_preferences_portable.dart), otherwise the
-// app's data directory (~/.local/share/org.localsend.localsend_app).
+// app's data directory (~/.local/share/com.adesmith001.beam).
 static gchar* get_state_dir() {
   g_autofree gchar* exe = g_file_read_link("/proc/self/exe", nullptr);
   if (exe != nullptr) {

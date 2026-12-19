@@ -131,3 +131,4 @@ Develop on the stable 1.0 foundation. Each line is a separate chunk.
 - Chunk 19 is in progress: browser upload access now expires after 15 minutes, with a visible stop control and server-side rejection of expired anonymous requests. Physical browser transfer and interruption checks remain open.
 - Chunk 20 is in progress: explicit Files actions add clipboard text, images, or copied files to the shared send basket. Cross-device receive actions and physical clipboard checks remain open.
 - Chunk 22 is in progress: the Windows installer, autostart value, and Send To shortcut use Beam-specific identities. The upstream signed MSIX helper is excluded pending a Beam-owned signed helper; Windows Share integration and an installable release remain unverified.
+- Chunk 24 is in progress: the Linux application and Debian package use Beam-specific identities. Linux builds, portals, discovery, and packaging still need verification on supported environments.
