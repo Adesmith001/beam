@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/cross_file.dart';
@@ -94,6 +95,31 @@ void main() {
           AddFilesAction(files: [first, second, first, file('three.png'), file('four.png')], converter: Future.value),
         );
     expect(ref.read(selectedSendingFilesProvider).map((item) => item.name), ['one.jpg', 'two.jpg', 'three.png', 'four.png']);
+  });
+
+  test('clipboard images are staged and restored after restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final support = await Directory.systemTemp.createTemp('beam-clipboard-test-');
+    addTearDown(() => support.delete(recursive: true));
+    RefenaContainer createContainer() => RefenaContainer(
+      observers: [SelectionPersistenceObserver()],
+      overrides: [selectionPreferencesProvider.overrideWithValue(preferences)],
+    );
+    final first = createContainer();
+    addTearDown(first.disposeContainer);
+    await first
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsync(
+          AddBinaryAction(bytes: Uint8List.fromList([1, 2, 3]), fileType: FileType.image, fileName: 'clipboard.png', supportDirectory: support),
+        );
+    await Future<void>.delayed(Duration.zero);
+    final restored = createContainer();
+    addTearDown(restored.disposeContainer);
+    final item = restored.read(selectedSendingFilesProvider).single;
+    expect(item.name, 'clipboard.png');
+    expect(item.bytes, isNull);
+    expect(await File(item.path!).readAsBytes(), [1, 2, 3]);
   });
 
   test('an Android folder selection keeps relative paths and ignores repeated documents', () async {

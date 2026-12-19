@@ -14,6 +14,7 @@ import 'package:localsend_isolates/util/content_uri_helper.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
 import 'package:logging/logging.dart';
 import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:share_handler/share_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -137,29 +138,45 @@ class UpdateMessageAction extends ReduxAction<SelectedSendingFilesNotifier, List
   }
 }
 
-/// Adds a binary file to the list.
-/// During the sending process, the file will be read from the memory.
-class AddBinaryAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
+/// Stages a clipboard file so the selection can survive an app restart.
+class AddBinaryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final Uint8List bytes;
   final FileType fileType;
   final String fileName;
+  final Directory? supportDirectory;
 
   AddBinaryAction({
     required this.bytes,
     required this.fileType,
     required this.fileName,
+    this.supportDirectory,
   });
 
   @override
-  List<CrossFile> reduce() {
+  Future<List<CrossFile>> reduce() async {
+    final support = supportDirectory ?? await getApplicationSupportDirectory();
+    final root = await Directory(p.join(support.path, 'beam-clipboard')).create(recursive: true);
+    final staging = await root.createTemp();
+    final safeName = p.basename(fileName);
+    if (safeName.isEmpty || safeName == '.' || safeName == '..') {
+      await staging.delete(recursive: true);
+      throw ArgumentError.value(fileName, 'fileName');
+    }
+    final path = p.join(staging.path, safeName);
+    try {
+      await File(path).writeAsBytes(bytes, flush: true);
+    } catch (_) {
+      await staging.delete(recursive: true);
+      rethrow;
+    }
     final file = CrossFile(
-      name: fileName,
+      name: safeName,
       fileType: fileType,
       size: bytes.length,
-      thumbnail: fileType == FileType.image ? bytes : null,
+      thumbnail: null,
       asset: null,
-      path: null,
-      bytes: bytes,
+      path: path,
+      bytes: null,
       lastModified: null,
       lastAccessed: null,
     );
