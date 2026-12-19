@@ -28,6 +28,13 @@ final selectionPreferencesProvider = Provider<SharedPreferences?>((ref) => null)
 const _basketKey = 'beam.sendingBasket';
 Future<void> _basketSaveQueue = Future.value();
 
+(String, String)? _selectionIdentity(CrossFile file) {
+  final assetId = file.asset?.id ?? SendRecoveryStore.assetIdFromPath(file.path);
+  if (assetId != null) return ('asset', assetId);
+  final path = file.path;
+  return path == null || path.isEmpty ? null : ('path', path);
+}
+
 /// Refena dispatches provider change callbacks only with an attached observer.
 class SelectionPersistenceObserver extends RefenaObserver {
   @override
@@ -177,20 +184,13 @@ class AddFilesAction<T> extends AsyncReduxAction<SelectedSendingFilesNotifier, L
   @override
   Future<List<CrossFile>> reduce() async {
     final newFiles = <CrossFile>[];
-    (String, String)? identity(CrossFile file) {
-      final assetId = file.asset?.id ?? SendRecoveryStore.assetIdFromPath(file.path);
-      if (assetId != null) return ('asset', assetId);
-      final path = file.path;
-      return path == null || path.isEmpty ? null : ('path', path);
-    }
-
-    final selected = <(String, String)>{for (final file in state) ?identity(file)};
+    final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
     for (final file in files) {
       // we do it sequential because there are bugs
       //  https://github.com/fluttercandies/flutter_photo_manager/issues/589
 
       final crossFile = await converter(file);
-      final key = identity(crossFile);
+      final key = _selectionIdentity(crossFile);
       if (key == null || selected.add(key)) {
         newFiles.add(crossFile);
       }
@@ -212,9 +212,10 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
   Future<List<CrossFile>> reduce() async {
     _logger.info('Reading files in $directoryPath');
     final newFiles = <CrossFile>[];
+    final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
     final directoryName = p.basename(directoryPath);
     final sendIgnore = SendIgnore();
-    await for (final entity in Directory(directoryPath).list(recursive: true)) {
+    await for (final entity in Directory(directoryPath).list(recursive: true, followLinks: false)) {
       if (entity is File) {
         final innerRelative = p.relative(entity.path, from: directoryPath).replaceAll('\\', '/');
         final relative = '$directoryName/$innerRelative';
@@ -245,8 +246,7 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
           lastAccessed: metadata?.accessed,
         );
 
-        final isAlreadySelect = state.any((element) => element.isSameFile(otherFile: file));
-        if (!isAlreadySelect) {
+        if (selected.add(('path', entity.path))) {
           newFiles.add(file);
         }
       }
@@ -268,6 +268,7 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
   @override
   Future<List<CrossFile>> reduce() async {
     final newFiles = <CrossFile>[];
+    final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
     _logger.info('Reading files in ${result.directoryUri}');
 
     final basePath = ContentUriHelper.getPathFromTreeUri(result.directoryUri);
@@ -307,8 +308,7 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
         lastAccessed: null,
       );
 
-      final isAlreadySelect = state.any((element) => element.isSameFile(otherFile: crossFile));
-      if (!isAlreadySelect) {
+      if (selected.add(('path', file.uri))) {
         newFiles.add(crossFile);
       }
     }
