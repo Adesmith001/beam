@@ -19,6 +19,8 @@ class SendRecoveryStore {
   static const key = 'beam.sendRecovery.v1';
   static const _assetPrefix = 'beam-asset-id:';
 
+  static String assetPath(String id) => '$_assetPrefix${Uri.encodeComponent(id)}';
+
   static bool _recoverableStatus(SessionStatus status) => const {
     SessionStatus.waiting,
     SessionStatus.sending,
@@ -105,7 +107,7 @@ class SendRecoveryStore {
             token: null,
             thumbnail: null,
             asset: null,
-            path: saved['assetId'] is String ? '$_assetPrefix${Uri.encodeComponent(saved['assetId'] as String)}' : saved['path'] as String?,
+            path: saved['assetId'] is String ? assetPath(saved['assetId'] as String) : saved['path'] as String?,
             bytes: (saved['bytes'] as List<dynamic>?)?.cast<int>(),
             errorMessage: null,
           );

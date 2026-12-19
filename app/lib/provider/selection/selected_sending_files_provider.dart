@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/util/native/cache_helper.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
 import 'package:localsend_app/util/native/cross_file_converters.dart';
@@ -47,7 +48,8 @@ Future<void> _saveBasket(SharedPreferences preferences, List<CrossFile> files) a
   try {
     await preferences.setStringList(_basketKey, [
       for (final file in files)
-        if (file.path != null || file.fileType == FileType.text) file.copyWith(asset: null, thumbnail: null).serialize(),
+        if (file.asset != null || file.path != null || file.fileType == FileType.text)
+          file.copyWith(asset: null, path: file.asset == null ? file.path : SendRecoveryStore.assetPath(file.asset!.id), thumbnail: null).serialize(),
     ]);
   } catch (error) {
     _logger.warning('Could not save sending basket', error);
@@ -66,7 +68,7 @@ class SelectedSendingFilesNotifier extends ReduxNotifier<List<CrossFile>> {
       try {
         final file = CrossFileMapper.deserialize(saved);
         final path = file.path;
-        if (path == null || path.startsWith('content://') || File(path).existsSync()) {
+        if (path == null || path.startsWith('content://') || SendRecoveryStore.assetIdFromPath(path) != null || File(path).existsSync()) {
           files.add(file);
         }
       } catch (error) {
