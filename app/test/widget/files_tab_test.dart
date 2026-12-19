@@ -77,6 +77,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text(t.sendTab.selection.files(files: 1)), findsOneWidget);
+    await tester.ensureVisible(continueLabel);
     await tester.tap(continueLabel);
     expect(requests, 1);
     expect(ref.read(selectedSendingFilesProvider).single.name, 'notes.txt');
