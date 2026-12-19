@@ -9,6 +9,7 @@ Open a successful [Beam CI run](https://github.com/Adesmith001/beam/actions/work
 - **Android** — Download and extract `beam-android-debug`, then install the APK on an ARM64 device. Android may ask you to allow installation from the app that opens the APK.
 - **iOS** — The `beam-ios-debug-unsigned` artifact is an unsigned device build. To run Beam on an iPhone, build and sign it with Xcode using the instructions below.
 - **Linux** — The `beam-linux-debug` artifact contains a debug bundle. Extract it on a compatible x86-64 Linux system and run `./localsend_app` from the extracted folder. Desktop and file integration are still being verified.
+- **Windows** — The `beam-windows-debug` artifact contains a debug bundle. Extract the entire archive and run `localsend_app.exe`. Installer and Windows Share integration are still being verified.
 
 ## Share a file
 

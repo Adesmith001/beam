@@ -251,6 +251,15 @@ jobs:
       - name: Build Windows debug bundle
         working-directory: app
         run: flutter build windows --debug
+      - name: Archive Windows debug bundle
+        working-directory: app
+        run: Compress-Archive -Path 'build/windows/x64/runner/Debug/*' -DestinationPath 'build/beam-windows-debug.zip'
+      - name: Upload Windows debug bundle
+        uses: actions/upload-artifact@v6
+        with:
+          name: beam-windows-debug
+          path: app/build/beam-windows-debug.zip
+          if-no-files-found: error
 
   mobile-build:
     name: Debug build (${{ matrix.platform }})
