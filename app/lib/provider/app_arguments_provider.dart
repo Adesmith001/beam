@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
@@ -26,6 +27,7 @@ class HandleAppStartArgumentsAction extends AsyncGlobalAction {
     }
 
     DialogRoute<void>? progress;
+    var shareFailed = false;
     final timer = Timer(const Duration(milliseconds: 300), () {
       final navigator = ref.read(navigationProvider).key.currentState;
       if (navigator != null) {
@@ -35,7 +37,11 @@ class HandleAppStartArgumentsAction extends AsyncGlobalAction {
       }
     });
     try {
-      final filesAdded = await ref.redux(selectedSendingFilesProvider).dispatchAsyncTakeResult(LoadSelectionFromArgsAction(args));
+      final filesAdded = await ref
+          .redux(selectedSendingFilesProvider)
+          .dispatchAsyncTakeResult(
+            LoadSelectionFromArgsAction(args, onShareError: (_, _) => shareFailed = true),
+          );
       if (filesAdded) {
         ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
       }
@@ -44,6 +50,10 @@ class HandleAppStartArgumentsAction extends AsyncGlobalAction {
       final route = progress;
       if (route != null && route.isActive) {
         route.navigator!.removeRoute(route);
+      }
+      final navigator = ref.read(navigationProvider).key.currentState;
+      if (shareFailed && navigator != null && navigator.mounted) {
+        ScaffoldMessenger.maybeOf(navigator.context)?.showSnackBar(SnackBar(content: Text(t.beam.fileUnavailable)));
       }
     }
   }

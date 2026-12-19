@@ -387,8 +387,9 @@ class RemoveSelectedFileAction extends ReduxAction<SelectedSendingFilesNotifier,
 /// Returns `true` if files were added.
 class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSendingFilesNotifier, List<CrossFile>, bool> {
   final List<String> args;
+  final void Function(Object, StackTrace)? onShareError;
 
-  LoadSelectionFromArgsAction(this.args);
+  LoadSelectionFromArgsAction(this.args, {this.onShareError});
 
   @override
   Future<(List<CrossFile>, bool)> reduce() async {
@@ -406,19 +407,24 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
       }
       if (nextShare) {
         nextShare = false;
+        final previousCount = state.length;
         final json = jsonDecode(arg);
         final SharedMedia payload = SharedMedia.decode(json);
         final message = payload.content;
         if (message != null && message.trim().isNotEmpty) {
           dispatch(AddMessageAction(message: message));
         }
-        await dispatchAsync(
-          AddFilesAction(
+        await dispatchAsyncTakeResult(
+          AddFilesBestEffortAction(
             files: payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[],
             converter: CrossFileConverters.convertSharedAttachment,
+            onError: (error, stackTrace) {
+              _logger.warning('Could not import shared attachment', error, stackTrace);
+              onShareError?.call(error, stackTrace);
+            },
           ),
         );
-        filesAdded = true;
+        filesAdded = filesAdded || state.length > previousCount;
         continue;
       }
       if (nextText) {
