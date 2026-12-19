@@ -388,8 +388,9 @@ class RemoveSelectedFileAction extends ReduxAction<SelectedSendingFilesNotifier,
 class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSendingFilesNotifier, List<CrossFile>, bool> {
   final List<String> args;
   final void Function(Object, StackTrace)? onShareError;
+  final Future<CrossFile> Function(SharedAttachment)? sharedAttachmentConverter;
 
-  LoadSelectionFromArgsAction(this.args, {this.onShareError});
+  LoadSelectionFromArgsAction(this.args, {this.onShareError, this.sharedAttachmentConverter});
 
   @override
   Future<(List<CrossFile>, bool)> reduce() async {
@@ -417,7 +418,7 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
         await dispatchAsyncTakeResult(
           AddFilesBestEffortAction(
             files: payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[],
-            converter: CrossFileConverters.convertSharedAttachment,
+            converter: sharedAttachmentConverter ?? CrossFileConverters.convertSharedAttachment,
             onError: (error, stackTrace) {
               _logger.warning('Could not import shared attachment', error, stackTrace);
               onShareError?.call(error, stackTrace);

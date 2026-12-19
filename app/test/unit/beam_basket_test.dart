@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -166,6 +167,44 @@ void main() {
     expect(failures, 1);
     expect(errors, hasLength(1));
     expect(ref.read(selectedSendingFilesProvider).map((file) => file.name), ['1.txt', '3.txt']);
+  });
+
+  test('share handoff arguments keep readable items and report failures', () async {
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    final errors = <Object>[];
+    final payload = jsonEncode({
+      'attachments': [
+        {'path': '/one.txt', 'type': 3},
+        {'path': '/missing.txt', 'type': 3},
+        {'path': '/two.txt', 'type': 3},
+      ],
+    });
+    final added = await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsyncTakeResult(
+          LoadSelectionFromArgsAction(
+            ['--share', payload],
+            onShareError: (error, _) => errors.add(error),
+            sharedAttachmentConverter: (attachment) async {
+              if (attachment.path == '/missing.txt') throw const FileSystemException('Unavailable');
+              return CrossFile(
+                name: attachment.path,
+                fileType: FileType.text,
+                size: 1,
+                thumbnail: null,
+                asset: null,
+                path: attachment.path,
+                bytes: null,
+                lastModified: null,
+                lastAccessed: null,
+              );
+            },
+          ),
+        );
+    expect(added, isTrue);
+    expect(errors, hasLength(1));
+    expect(ref.read(selectedSendingFilesProvider).map((file) => file.name), ['/one.txt', '/two.txt']);
   });
 
   test('folder selections retain nested paths and do not add the same files twice', () async {
