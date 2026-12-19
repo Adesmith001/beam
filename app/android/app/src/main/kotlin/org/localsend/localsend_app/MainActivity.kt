@@ -25,6 +25,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import java.util.concurrent.Executors
 
 
 private const val CHANNEL = "org.localsend.localsend_app/localsend"
@@ -36,6 +37,7 @@ private const val REQUEST_CODE_LOCAL_NETWORK = 4
 // Not available as a constant in compileSdk 36.
 private const val PERMISSION_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 private const val API_LEVEL_ANDROID_17 = 37
+private val pickerQueries = Executors.newSingleThreadExecutor()
 
 class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
@@ -103,18 +105,15 @@ class MainActivity : FlutterActivity() {
         ).setMethodCallHandler { call, result ->
             when (call.method) {
                 "pickDirectory" -> {
-                    pendingResult = result
-                    openDirectoryPicker(onlyPath = false)
+                    launchPicker(result) { openDirectoryPicker(onlyPath = false) }
                 }
 
                 "pickFiles" -> {
-                    pendingResult = result
-                    openFilePicker()
+                    launchPicker(result) { openFilePicker() }
                 }
 
                 "pickDirectoryPath" -> {
-                    pendingResult = result
-                    openDirectoryPicker(onlyPath = true)
+                    launchPicker(result) { openDirectoryPicker(onlyPath = true) }
                 }
 
                 "createDirectory" -> handleCreateDirectory(call, result)
@@ -383,6 +382,36 @@ class MainActivity : FlutterActivity() {
         startActivityForResult(intent, REQUEST_CODE_PICK_FILE)
     }
 
+    private fun launchPicker(result: MethodChannel.Result, launch: () -> Unit) {
+        if (pendingResult != null) {
+            result.error("PICKER_BUSY", "A file picker is already open", null)
+            return
+        }
+        pendingResult = result
+        try {
+            launch()
+        } catch (e: Exception) {
+            pendingResult = null
+            result.error("PICKER_FAILED", "Failed to open the file picker", null)
+        }
+    }
+
+    private fun runPickerQuery(code: String, message: String, query: () -> Any) {
+        val result = pendingResult ?: return
+        pickerQueries.execute {
+            val outcome = runCatching(query)
+            runOnUiThread {
+                if (pendingResult === result) {
+                    pendingResult = null
+                    outcome.fold(
+                        onSuccess = { result.success(it) },
+                        onFailure = { result.error(code, message, null) },
+                    )
+                }
+            }
+        }
+    }
+
     @SuppressLint("WrongConstant")
     @Override
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -407,7 +436,7 @@ class MainActivity : FlutterActivity() {
                 val takeFlags: Int =
                     data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 if (uri != null) {
-                    try {
+                    runPickerQuery("DIRECTORY_READ_FAILED", "Failed to read the selected directory") {
                         contentResolver.takePersistableUriPermission(uri, takeFlags)
                         val rootUri = FastDocumentFile.fromTreeUri(this, uri).uri
                         val root = FastDocumentFile.fromDocumentUri(this, rootUri, throwOnError = true)
@@ -417,12 +446,7 @@ class MainActivity : FlutterActivity() {
                         }
                         val files = mutableListOf<FileInfo>()
                         val hasEmptyFolders = listFiles(uri, root.name, files, mutableSetOf(), 0)
-                        val resultData = PickDirectoryResult(uri.toString(), files, hasEmptyFolders)
-                        pendingResult?.success(resultData.toMap())
-                    } catch (e: Exception) {
-                        pendingResult?.error("DIRECTORY_READ_FAILED", "Failed to read the selected directory", null)
-                    } finally {
-                        pendingResult = null
+                        PickDirectoryResult(uri.toString(), files, hasEmptyFolders).toMap()
                     }
                 } else {
                     pendingResult?.error("Error", "Failed to access directory", null)
@@ -435,9 +459,10 @@ class MainActivity : FlutterActivity() {
                 val takeFlags: Int =
                     data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 if (uri != null) {
-                    contentResolver.takePersistableUriPermission(uri, takeFlags)
-                    pendingResult?.success(uri.toString())
-                    pendingResult = null
+                    runPickerQuery("DIRECTORY_READ_FAILED", "Failed to access the selected directory") {
+                        contentResolver.takePersistableUriPermission(uri, takeFlags)
+                        uri.toString()
+                    }
                 } else {
                     pendingResult?.error("Error", "Failed to access directory", null)
                     pendingResult = null
@@ -466,7 +491,7 @@ class MainActivity : FlutterActivity() {
                 val takeFlags: Int =
                     data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
 
-                try {
+                runPickerQuery("FILE_READ_FAILED", "Failed to read the selected files") {
                     val resultList = mutableListOf<FileInfo>()
                     for (uri in uriList) {
                         contentResolver.takePersistableUriPermission(uri, takeFlags)
@@ -481,11 +506,7 @@ class MainActivity : FlutterActivity() {
                             )
                         )
                     }
-                    pendingResult?.success(resultList.map { it.toMap() })
-                } catch (e: Exception) {
-                    pendingResult?.error("FILE_READ_FAILED", "Failed to read the selected files", null)
-                } finally {
-                    pendingResult = null
+                    resultList.map { it.toMap() }
                 }
             }
         }
