@@ -78,9 +78,7 @@ class CrossFileConverters {
   static Future<CrossFile> convertSharedAttachment(SharedAttachment attachment) async {
     final fileName = attachment.path.fileName;
     final support = await getApplicationSupportDirectory();
-    final root = await Directory('${support.path}/beam-shares').create(recursive: true);
-    final staging = await root.createTemp();
-    final file = await File(attachment.path).copy('${staging.path}/$fileName');
+    final file = await stageSharedAttachment(File(attachment.path), support);
     final metadata = await readFileMetadata(path: attachment.path);
     return CrossFile(
       name: fileName,
@@ -108,6 +106,18 @@ class CrossFileConverters {
       lastModified: null,
       lastAccessed: null,
     );
+  }
+}
+
+/// Copies a shared file to app-owned storage and removes partial staging on failure.
+Future<File> stageSharedAttachment(File source, Directory support) async {
+  final root = await Directory('${support.path}/beam-shares').create(recursive: true);
+  final staging = await root.createTemp();
+  try {
+    return await source.copy('${staging.path}/${source.path.fileName}');
+  } catch (_) {
+    await staging.delete(recursive: true);
+    rethrow;
   }
 }
 
