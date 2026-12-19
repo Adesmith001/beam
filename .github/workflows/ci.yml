@@ -11,7 +11,8 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Keep a running platform build alive while development receives new commits.
+  cancel-in-progress: false
 
 env:
   FLUTTER_VERSION: "3.41.9"
