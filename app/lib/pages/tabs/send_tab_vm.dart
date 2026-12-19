@@ -22,6 +22,17 @@ import 'package:localsend_isolates/model/session_status.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
+/// Match a transfer to the same recipient even if its network address changes.
+bool sameSendRecipient(Device a, Device b) {
+  if (a.fingerprint.isNotEmpty && b.fingerprint.isNotEmpty) {
+    return a.fingerprint.toUpperCase() == b.fingerprint.toUpperCase();
+  }
+  if (a.signalingId != null && b.signalingId != null) {
+    return a.signalingId == b.signalingId;
+  }
+  return a.ip != null && a.ip == b.ip && a.port == b.port;
+}
+
 class SendTabVm {
   final SendMode sendMode;
   final List<CrossFile> selectedFiles;
@@ -166,7 +177,7 @@ final sendTabVmProvider = ViewProvider((ref) {
           );
     },
     onTapDeviceMultiSend: (context, device) async {
-      final session = ref.read(sendProvider).values.firstWhereOrNull((s) => s.target.ip == device.ip);
+      final session = ref.read(sendProvider).values.firstWhereOrNull((s) => sameSendRecipient(s.target, device));
       if (session != null) {
         if (session.status == SessionStatus.waiting) {
           ref.notifier(sendProvider).setBackground(session.sessionId, false);
