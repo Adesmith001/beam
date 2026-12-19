@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
@@ -126,6 +127,43 @@ class _HttpClientCollection extends Fake implements HttpClientCollection {
 void main() {
   setUpAll(() {
     RustLib.initMock(api: _RustLibApi());
+  });
+
+  test('a missing selected file fails before contacting the receiver', () async {
+    final root = await Directory.systemTemp.createTemp('beam-missing-send-');
+    addTearDown(() => root.delete(recursive: true));
+    final client = _HttpClient();
+    final ref = RefenaContainer(
+      overrides: [
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    final file = CrossFile(
+      name: 'missing.txt',
+      fileType: FileType.text,
+      size: 1,
+      thumbnail: null,
+      asset: null,
+      path: '${root.path}/missing.txt',
+      bytes: null,
+      lastModified: null,
+      lastAccessed: null,
+    );
+    await ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: [file],
+          background: true,
+        );
+    final session = ref.read(sendProvider).values.single;
+    expect(client.prepareCalls, 0);
+    expect(session.status, SessionStatus.finishedWithErrors);
+    expect(session.errorMessage, contains('missing.txt'));
+    expect(session.errorMessage, contains(t.beam.fileUnavailable));
+    expect(ref.read(queuedSendProvider), isEmpty);
   });
 
   test('conflicting Beam paths fail before a transfer request is sent', () async {
@@ -667,7 +705,7 @@ void main() {
     await ref.notifier(sendProvider).resumeSession(sessionId);
     expect(client.prepareCalls, 0);
     expect(ref.read(sendProvider)[sessionId]?.status, SessionStatus.finishedWithErrors);
-    expect(ref.read(sendProvider)[sessionId]?.errorMessage, contains('Could not read'));
+    expect(ref.read(sendProvider)[sessionId]?.errorMessage, contains(t.beam.fileUnavailable));
   });
 
   test('retry rejects changed source contents before contacting the receiver', () async {

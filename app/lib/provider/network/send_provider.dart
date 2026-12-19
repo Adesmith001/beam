@@ -18,6 +18,7 @@ import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/message_preview.dart';
+import 'package:localsend_app/util/native/selected_file_availability.dart';
 import 'package:localsend_app/widget/dialogs/pin_dialog.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
@@ -397,6 +398,19 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         () => SendPage(showAppBar: false, closeSessionOnClose: true, sessionId: sessionId),
         transition: RouterinoTransition.fade(),
       );
+    }
+
+    final unavailable = await firstUnavailableSelectedFile(selectedFiles.map((entry) => entry.file));
+    if (state[sessionId]?.status != SessionStatus.waiting) return;
+    if (unavailable != null) {
+      state = state.updateSession(
+        sessionId: sessionId,
+        state: (session) => session?.copyWith(
+          status: SessionStatus.finishedWithErrors,
+          errorMessage: '${unavailable.name}: ${t.beam.fileUnavailable}',
+        ),
+      );
+      return;
     }
 
     // Calculate the checksums which are part of the request.
