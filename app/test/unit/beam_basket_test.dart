@@ -188,6 +188,30 @@ void main() {
     expect(emptyReported, isTrue);
   });
 
+  test('a file already selected individually is also retained inside its Android folder', () async {
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    const folder = 'content://provider/tree/root';
+    const uri = '$folder/document/file-id';
+    final single = CrossFile(
+      name: 'note.txt',
+      fileType: FileType.text,
+      size: 1,
+      thumbnail: null,
+      asset: null,
+      path: uri,
+      bytes: null,
+      lastModified: null,
+      lastAccessed: null,
+    );
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: [single], converter: Future.value));
+    final entry = android.FileInfo(name: 'note.txt', size: 1, uri: uri, lastModified: null, relativePath: 'Folder/note.txt');
+    final selection = android.PickDirectoryResult(directoryUri: folder, files: [entry]);
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddAndroidDirectoryAction(selection));
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddAndroidDirectoryAction(selection));
+    expect(ref.read(selectedSendingFilesProvider).map((file) => file.name), ['note.txt', 'Folder/note.txt']);
+  });
+
   test('Android folder selection rejects invalid or conflicting paths atomically', () async {
     final ref = RefenaContainer();
     addTearDown(ref.disposeContainer);
@@ -452,6 +476,30 @@ void main() {
     expect(ref.read(selectedSendingFilesProvider).map((item) => item.name).toSet(), {'selected/one.txt', 'selected/nested/two.txt'});
     expect(ref.read(selectedSendingFilesProvider), hasLength(2));
     expect(emptyFolders, [p.normalize(p.absolute(empty.path))]);
+  });
+
+  test('a selected local file remains present under its folder path', () async {
+    final root = await Directory.systemTemp.createTemp('beam-folder-overlap-');
+    addTearDown(() => root.delete(recursive: true));
+    final folder = await Directory(p.join(root.path, 'folder')).create();
+    final file = await File(p.join(folder.path, 'note.txt')).writeAsString('x');
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    final single = CrossFile(
+      name: 'note.txt',
+      fileType: FileType.text,
+      size: 1,
+      thumbnail: null,
+      asset: null,
+      path: file.path,
+      bytes: null,
+      lastModified: null,
+      lastAccessed: null,
+    );
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: [single], converter: Future.value));
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(folder.path));
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(folder.path));
+    expect(ref.read(selectedSendingFilesProvider).map((item) => item.name), ['note.txt', 'folder/note.txt']);
   });
 
   test(

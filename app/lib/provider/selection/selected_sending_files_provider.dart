@@ -1,4 +1,4 @@
-import 'dart:convert' show jsonDecode, utf8;
+import 'dart:convert' show jsonDecode, jsonEncode, utf8;
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -32,9 +32,15 @@ Future<void> _basketSaveQueue = Future.value();
 
 (String, String)? _selectionIdentity(CrossFile file) {
   final assetId = file.asset?.id ?? SendRecoveryStore.assetIdFromPath(file.path);
-  if (assetId != null) return ('asset', assetId);
-  final path = file.path;
-  return path == null || path.isEmpty ? null : ('path', path);
+  final source = file.path;
+  final identity = assetId != null
+      ? ('asset', assetId)
+      : source == null || source.isEmpty
+      ? null
+      : ('path', source);
+  if (identity == null) return null;
+  // A source can appear both on its own and under one or more folder paths.
+  return file.name.contains('/') ? ('folder', jsonEncode([identity.$1, identity.$2, file.name])) : identity;
 }
 
 /// Refena dispatches provider change callbacks only with an attached observer.
@@ -310,7 +316,8 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
           lastAccessed: metadata?.accessed,
         );
 
-        if (selected.add(('path', entity.path))) {
+        final key = _selectionIdentity(file);
+        if (key == null || selected.add(key)) {
           newFiles.add(file);
         }
       } else if (entity is Directory) {
@@ -407,7 +414,8 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
         lastAccessed: null,
       );
 
-      if (selected.add(('path', file.uri))) {
+      final key = _selectionIdentity(crossFile);
+      if (key == null || selected.add(key)) {
         newFiles.add(crossFile);
       }
     }
