@@ -188,6 +188,24 @@ jobs:
             echo "Toolchain versions match."
           fi
 
+  linux-build:
+    name: Linux debug build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Linux build dependencies
+        run: sudo apt-get update && sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev libayatana-appindicator3-dev libsecret-1-dev
+      - name: Set up Flutter
+        uses: flutter-actions/setup-flutter@v4
+        with:
+          version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - name: Set up Rust
+        run: rustup toolchain install --profile minimal
+      - name: Build Linux debug bundle
+        working-directory: app
+        run: flutter build linux --debug
+
   mobile-build:
     name: Debug build (${{ matrix.platform }})
     strategy:
@@ -242,10 +260,10 @@ jobs:
   merge-check:
     name: Beam CI
     if: ${{ always() }}
-    needs: [format, test, rust, packaging, mobile-build]
+    needs: [format, test, rust, packaging, mobile-build, linux-build]
     runs-on: ubuntu-latest
     steps:
       - name: Require every CI job to succeed
         env:
           RESULTS: ${{ join(needs.*.result, ',') }}
-        run: test "$RESULTS" = "success,success,success,success,success"
+        run: test "$RESULTS" = "success,success,success,success,success,success"
