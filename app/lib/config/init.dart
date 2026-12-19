@@ -8,6 +8,7 @@ import 'package:flutter_displaymode/flutter_displaymode.dart';
 import 'package:localsend_app/config/refena.dart';
 import 'package:localsend_app/config/theme.dart';
 import 'package:localsend_app/gen/assets.gen.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/whats_new_page.dart';
@@ -292,27 +293,34 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
   if (checkPlatformCanReceiveShareIntent()) {
     final shareHandler = ShareHandlerPlatform.instance;
 
+    void reportShareError(Object error, StackTrace stackTrace) {
+      _logger.warning('Could not import shared content', error, stackTrace);
+      if (context.mounted) context.showSnackBar(t.beam.fileUnavailable);
+    }
+
     if (appStart) {
-      final initialSharedPayload = await shareHandler.getInitialSharedMedia();
-      if (initialSharedPayload != null) {
-        hasInitialShare = true;
-        try {
+      try {
+        final initialSharedPayload = await shareHandler.getInitialSharedMedia();
+        if (initialSharedPayload != null) {
+          hasInitialShare = true;
           await ref.global.dispatchAsync(_HandleShareIntentAction(payload: initialSharedPayload));
           await shareHandler.resetInitialSharedMedia();
-        } catch (error) {
-          _logger.warning('Could not import the initial share', error);
         }
+      } catch (error, stackTrace) {
+        // The pending payload may still be needed on a later launch.
+        hasInitialShare = true;
+        reportShareError(error, stackTrace);
       }
     }
 
     _sharedMediaSubscription?.cancel(); // ignore: unawaited_futures
     _sharedMediaSubscription = shareHandler.sharedMediaStream.listen((SharedMedia payload) async {
-      await ref.global.dispatchAsync(
-        _HandleShareIntentAction(
-          payload: payload,
-        ),
-      );
-    });
+      try {
+        await ref.global.dispatchAsync(_HandleShareIntentAction(payload: payload));
+      } catch (error, stackTrace) {
+        reportShareError(error, stackTrace);
+      }
+    }, onError: (Object error, StackTrace stackTrace) => reportShareError(error, stackTrace));
 
     if (checkPlatform([TargetPlatform.android])) {
       // Both messages above travel through the same messenger in order, so the stream is
