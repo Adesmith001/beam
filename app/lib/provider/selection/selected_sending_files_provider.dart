@@ -350,22 +350,34 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
     if (folderName == null) {
       throw const FormatException('Cannot determine the selected folder name');
     }
-    if (!isTransferableFolderComponent(folderName)) throw const FormatException('Invalid folder name');
     if (result.files.isEmpty || result.hasEmptyFolders) onEmptyFolder?.call();
     final names = <String, String>{};
     final directoryNames = <String, String>{};
+    String? nativeRoot;
 
     for (final file in result.files) {
-      final relative = ContentUriHelper.guessRelativePathFromPickedFileContentUri(
-        folderContentUri: result.directoryUri,
-        basePath: basePath,
-        folderName: folderName,
-        uri: file.uri,
-      );
+      final nativePath = file.relativePath;
+      if (nativePath == null && !isTransferableFolderComponent(folderName)) throw const FormatException('Invalid folder name');
+      final relative =
+          nativePath ??
+          ContentUriHelper.guessRelativePathFromPickedFileContentUri(
+            folderContentUri: result.directoryUri,
+            basePath: basePath,
+            folderName: folderName,
+            uri: file.uri,
+          );
       if (relative == null) {
         throw const FormatException('Cannot determine a folder entry path');
       }
-      if (!relative.split('/').every(isTransferableFolderComponent)) throw const FormatException('Invalid folder entry name');
+      final components = relative.split('/');
+      if (components.length < 2 || !components.every(isTransferableFolderComponent)) throw const FormatException('Invalid folder entry name');
+      if (nativePath != null) {
+        if (!file.uri.startsWith('${result.directoryUri}/document/') || components.last != file.name) {
+          throw const FormatException('Invalid folder entry');
+        }
+        nativeRoot ??= components.first;
+        if (nativeRoot != components.first) throw const FormatException('Conflicting folder roots');
+      }
       var separator = relative.indexOf('/');
       while (separator >= 0) {
         final directory = relative.substring(0, separator);

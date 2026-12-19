@@ -193,6 +193,36 @@ void main() {
     }
   });
 
+  test('Android folder selection uses provider names for opaque document IDs', () async {
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    const folder = 'content://provider/tree/root-id';
+    final files = [
+      android.FileInfo(name: 'note.txt', size: 1, uri: '$folder/document/opaque-17', lastModified: null, relativePath: 'Projects/Plans/note.txt'),
+      android.FileInfo(name: 'photo.jpg', size: 1, uri: '$folder/document/opaque-23', lastModified: null, relativePath: 'Projects/photo.jpg'),
+    ];
+    await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsync(AddAndroidDirectoryAction(android.PickDirectoryResult(directoryUri: folder, files: files)));
+    expect(ref.read(selectedSendingFilesProvider).map((file) => file.name), ['Projects/Plans/note.txt', 'Projects/photo.jpg']);
+  });
+
+  test('Android folder selection rejects unsafe provider paths without changing the basket', () async {
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    const folder = 'content://provider/tree/root-id';
+    for (final relativePath in ['Projects/../note.txt', 'Projects/wrong.txt', 'Projects/CON.txt']) {
+      final item = android.FileInfo(name: 'note.txt', size: 1, uri: '$folder/document/id', lastModified: null, relativePath: relativePath);
+      await expectLater(
+        ref
+            .redux(selectedSendingFilesProvider)
+            .dispatchAsync(AddAndroidDirectoryAction(android.PickDirectoryResult(directoryUri: folder, files: [item]))),
+        throwsFormatException,
+      );
+      expect(ref.read(selectedSendingFilesProvider), isEmpty);
+    }
+  });
+
   test('a failed shared item does not discard other imported items', () async {
     final ref = RefenaContainer();
     addTearDown(ref.disposeContainer);

@@ -409,8 +409,14 @@ class MainActivity : FlutterActivity() {
                 if (uri != null) {
                     try {
                         contentResolver.takePersistableUriPermission(uri, takeFlags)
+                        val rootUri = FastDocumentFile.fromTreeUri(this, uri).uri
+                        val root = FastDocumentFile.fromDocumentUri(this, rootUri, throwOnError = true)
+                            ?: throw IllegalStateException("Selected folder is unavailable")
+                        if (!root.isDirectory || root.name.isBlank() || root.name.contains('/') || root.name.contains('\\')) {
+                            throw IllegalStateException("Selected folder has an invalid name")
+                        }
                         val files = mutableListOf<FileInfo>()
-                        val hasEmptyFolders = listFiles(uri, files)
+                        val hasEmptyFolders = listFiles(uri, root.name, files, mutableSetOf(), 0)
                         val resultData = PickDirectoryResult(uri.toString(), files, hasEmptyFolders)
                         pendingResult?.success(resultData.toMap())
                     } catch (e: Exception) {
@@ -483,14 +489,20 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun listFiles(uri: Uri, files: MutableList<FileInfo>): Boolean {
+    private fun listFiles(uri: Uri, relativePath: String, files: MutableList<FileInfo>, visited: MutableSet<Uri>, depth: Int): Boolean {
+        if (depth > 64) throw IllegalStateException("Directory nesting exceeds the supported depth")
+        if (!visited.add(uri)) throw IllegalStateException("Directory contains a repeated folder")
         val pickedDir: FastDocumentFile = FastDocumentFile.fromTreeUri(this, uri)
         val children = pickedDir.listFiles(throwOnError = true)
         var hasEmptyFolders = children.isEmpty()
 
         for (file in children) {
+            if (file.name.isBlank() || file.name.contains('/') || file.name.contains('\\')) {
+                throw IllegalStateException("Directory contains an invalid name")
+            }
+            val childPath = "$relativePath/${file.name}"
             if (file.isDirectory) {
-                if (listFiles(file.uri, files)) hasEmptyFolders = true
+                if (listFiles(file.uri, childPath, files, visited, depth + 1)) hasEmptyFolders = true
             } else if (file.isFile) {
                 files.add(
                     FileInfo(
@@ -498,6 +510,7 @@ class MainActivity : FlutterActivity() {
                         size = file.size,
                         uri = file.uri.toString(),
                         lastModified = file.lastModified?.toRfc3339(),
+                        relativePath = childPath,
                     ),
                 )
             } else {
@@ -582,14 +595,16 @@ data class FileInfo(
     val name: String,
     val size: Long,
     val uri: String,
-    val lastModified: String?
+    val lastModified: String?,
+    val relativePath: String? = null,
 ) {
     fun toMap(): Map<String, Any?> {
         return mapOf(
             "name" to name,
             "size" to size,
             "uri" to uri,
-            "lastModified" to lastModified
+            "lastModified" to lastModified,
+            "relativePath" to relativePath,
         )
     }
 }

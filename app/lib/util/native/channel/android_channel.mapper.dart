@@ -195,6 +195,12 @@ class FileInfoMapper extends ClassMapperBase<FileInfo> {
     'lastModified',
     _$lastModified,
   );
+  static String? _$relativePath(FileInfo v) => v.relativePath;
+  static const Field<FileInfo, String> _f$relativePath = Field(
+    'relativePath',
+    _$relativePath,
+    opt: true,
+  );
 
   @override
   final MappableFields<FileInfo> fields = const {
@@ -202,6 +208,7 @@ class FileInfoMapper extends ClassMapperBase<FileInfo> {
     #size: _f$size,
     #uri: _f$uri,
     #lastModified: _f$lastModified,
+    #relativePath: _f$relativePath,
   };
 
   static FileInfo _instantiate(DecodingData data) {
@@ -210,6 +217,7 @@ class FileInfoMapper extends ClassMapperBase<FileInfo> {
       size: data.dec(_f$size),
       uri: data.dec(_f$uri),
       lastModified: data.dec(_f$lastModified),
+      relativePath: data.dec(_f$relativePath),
     );
   }
 
@@ -270,7 +278,7 @@ extension FileInfoValueCopy<$R, $Out> on ObjectCopyWith<$R, FileInfo, $Out> {
 
 abstract class FileInfoCopyWith<$R, $In extends FileInfo, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({String? name, int? size, String? uri, String? lastModified});
+  $R call({String? name, int? size, String? uri, String? lastModified, String? relativePath});
   FileInfoCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -288,12 +296,14 @@ class _FileInfoCopyWithImpl<$R, $Out>
     int? size,
     String? uri,
     Object? lastModified = $none,
+    Object? relativePath = $none,
   }) => $apply(
     FieldCopyWithData({
       if (name != null) #name: name,
       if (size != null) #size: size,
       if (uri != null) #uri: uri,
       if (lastModified != $none) #lastModified: lastModified,
+      if (relativePath != $none) #relativePath: relativePath,
     }),
   );
   @override
@@ -302,6 +312,7 @@ class _FileInfoCopyWithImpl<$R, $Out>
     size: data.get(#size, or: $value.size),
     uri: data.get(#uri, or: $value.uri),
     lastModified: data.get(#lastModified, or: $value.lastModified),
+    relativePath: data.get(#relativePath, or: $value.relativePath),
   );
 
   @override

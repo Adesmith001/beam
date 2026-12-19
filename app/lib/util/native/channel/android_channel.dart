@@ -111,10 +111,14 @@ class FileInfo with FileInfoMappable {
   /// RFC 3339 in UTC. Null when the document provider does not know it.
   final String? lastModified;
 
+  /// Folder-relative path supplied by Android when enumerating a directory.
+  final String? relativePath;
+
   FileInfo({
     required this.name,
     required this.size,
     required this.uri,
     required this.lastModified,
+    this.relativePath,
   });
 }

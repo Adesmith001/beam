@@ -19,7 +19,7 @@ void main() {
       return {
         'directoryUri': tree,
         'files': [
-          {'name': 'test.txt', 'size': 4, 'uri': document, 'lastModified': null},
+          {'name': 'test.txt', 'size': 4, 'uri': document, 'lastModified': null, 'relativePath': 'Folder/test.txt'},
         ],
         'hasEmptyFolders': true,
       };
@@ -28,6 +28,7 @@ void main() {
     final result = (await android.pickDirectoryAndroid())!;
     expect(result.hasEmptyFolders, isTrue);
     expect(result.files.single.uri, document);
+    expect(result.files.single.relativePath, 'Folder/test.txt');
     expect(result.copyWith(hasEmptyFolders: false).hasEmptyFolders, isFalse);
   });
 
