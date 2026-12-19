@@ -157,6 +157,9 @@ class Translations$beam$en {
   /// en: 'Could not open this folder.'
   String get folderUnavailable => 'Could not open this folder.';
 
+  /// en: 'Symbolic links in this folder were not added.'
+  String get folderLinksSkipped => 'Symbolic links in this folder were not added.';
+
   /// en: 'This file is no longer available.'
   String get fileUnavailable => 'This file is no longer available.';
 

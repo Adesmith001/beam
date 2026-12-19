@@ -263,8 +263,10 @@ void main() {
       await Link('${selected.path}/link').create(outside.path);
       final ref = RefenaContainer();
       addTearDown(ref.disposeContainer);
-      await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(selected.path));
+      final skipped = <String>[];
+      await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(selected.path, onSkippedLink: skipped.add));
       expect(ref.read(selectedSendingFilesProvider).map((item) => item.name), ['selected/inside.txt']);
+      expect(skipped, ['${selected.path}/link']);
     },
     skip: Platform.isWindows ? 'Creating symbolic links requires Windows developer privileges' : false,
   );

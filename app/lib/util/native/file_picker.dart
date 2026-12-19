@@ -194,6 +194,7 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
 }
 
 Future<void> _pickFolder(BuildContext context, Ref ref) async {
+  var skippedLinks = false;
   if (checkPlatform([TargetPlatform.android])) {
     try {
       await Permission.storage.request();
@@ -223,7 +224,7 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
     } else {
       final directoryPath = await pickDirectoryPath();
       if (directoryPath != null) {
-        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(directoryPath));
+        await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(directoryPath, onSkippedLink: (_) => skippedLinks = true));
       }
     }
   } catch (e) {
@@ -239,6 +240,9 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
   } finally {
     // ignore: use_build_context_synchronously
     Routerino.context.popUntilRoot(); // remove loading dialog
+    if (skippedLinks && context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.folderLinksSkipped)));
+    }
   }
 }
 

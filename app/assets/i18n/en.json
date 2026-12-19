@@ -25,6 +25,7 @@
     "appFiles": "Beam files",
     "emptyFolder": "This folder is empty.",
     "folderUnavailable": "Could not open this folder.",
+    "folderLinksSkipped": "Symbolic links in this folder were not added.",
     "fileUnavailable": "This file is no longer available.",
     "retry": "Try again",
     "pause": "Pause",

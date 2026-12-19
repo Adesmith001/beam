@@ -249,8 +249,9 @@ class AddFilesBestEffortAction<T> extends AsyncReduxActionWithResult<SelectedSen
 /// Adds files inside the directory recursively.
 class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final String directoryPath;
+  final void Function(String path)? onSkippedLink;
 
-  AddDirectoryAction(this.directoryPath);
+  AddDirectoryAction(this.directoryPath, {this.onSkippedLink});
 
   @override
   Future<List<CrossFile>> reduce() async {
@@ -293,6 +294,8 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
         if (selected.add(('path', entity.path))) {
           newFiles.add(file);
         }
+      } else if (entity is Link) {
+        onSkippedLink?.call(entity.path);
       }
     }
 
@@ -458,7 +461,12 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
         );
         filesAdded = true;
       } else if (directory.existsSync()) {
-        await dispatchAsync(AddDirectoryAction(arg));
+        await dispatchAsync(
+          AddDirectoryAction(
+            arg,
+            onSkippedLink: (path) => onShareError?.call(FileSystemException('Symbolic link skipped', path), StackTrace.current),
+          ),
+        );
         filesAdded = true;
       } else {
         onShareError?.call(FileSystemException('File or folder is unavailable', arg), StackTrace.current);
