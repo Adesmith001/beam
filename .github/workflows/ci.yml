@@ -257,6 +257,27 @@ jobs:
       - name: Build Windows debug bundle
         working-directory: app
         run: flutter build windows --debug
+      - name: Compile unsigned Windows debug installer
+        shell: pwsh
+        run: |
+          choco install innosetup --yes --no-progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $payload = Join-Path $env:RUNNER_TEMP 'beam-payload'
+          $result = Join-Path $env:RUNNER_TEMP 'beam-installer'
+          New-Item -ItemType Directory -Path $payload, $result -Force | Out-Null
+          Copy-Item -Path 'app/build/windows/x64/runner/Debug/*' -Destination $payload -Recurse
+          Copy-Item -LiteralPath 'app/assets/packaging/logo.ico' -Destination $payload
+          Copy-Item -Path 'support/build/windows/x64/*' -Destination $payload -Recurse
+          $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
+          & $compiler "/DPayloadDir=$payload" "/DResultDir=$result" /DSkipSignTool 'support/scripts/compile_windows_exe-inno.iss'
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath (Join-Path $result 'beam.exe') -Destination 'app/build/beam-windows-debug-installer.exe'
+      - name: Upload unsigned Windows debug installer
+        uses: actions/upload-artifact@v6
+        with:
+          name: beam-windows-debug-installer-unsigned
+          path: app/build/beam-windows-debug-installer.exe
+          if-no-files-found: error
       - name: Archive Windows debug bundle
         working-directory: app
         run: Compress-Archive -Path 'build/windows/x64/runner/Debug/*' -DestinationPath 'build/beam-windows-debug.zip'
