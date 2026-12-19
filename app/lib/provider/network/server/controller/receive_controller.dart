@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
@@ -658,23 +659,26 @@ class ReceiveController {
     try {
       var directBytes = 0;
       var galleryBytes = 0;
-      var checkpointBytes = 0;
+      final checkpointFiles = <ReceiveCheckpointFile>[];
       for (final id in selected.keys) {
         final file = session.files[id]?.file;
         if (file == null) {
           continue;
         }
-        checkpointBytes += file.size;
+        checkpointFiles.add((id: file.id, size: file.size, hash: file.hash));
         if (session.saveToGallery && (file.fileType == FileType.image || file.fileType == FileType.video)) {
           galleryBytes += file.size;
         } else {
           directBytes += file.size;
         }
       }
+      final transferId = session.beamTransferId;
+      final checkpointDirectory = transferId == null ? null : await getBeamCheckpointDirectory();
+      final checkpointBytes = transferId == null ? 0 : await additionalCheckpointBytes(Directory(checkpointDirectory!), transferId, checkpointFiles);
       final fits = await receiveStorageFits([
         ReceiveStorageRequirement(session.destinationDirectory, directBytes),
         ReceiveStorageRequirement(session.cacheDirectory, galleryBytes),
-        if (session.beamTransferId != null) ReceiveStorageRequirement(await getBeamCheckpointDirectory(), checkpointBytes),
+        if (checkpointDirectory != null) ReceiveStorageRequirement(checkpointDirectory, checkpointBytes),
       ]);
       final current = server.getStateOrNull()?.session;
       if (current == null ||

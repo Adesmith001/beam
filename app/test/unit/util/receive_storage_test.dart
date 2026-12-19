@@ -1,5 +1,10 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/util/native/receive_storage.dart';
+import 'package:path/path.dart' as path;
 
 void main() {
   test('combines destination and checkpoint requirements on the same volume', () async {
@@ -50,5 +55,39 @@ void main() {
     );
     expect(fits, isFalse);
     expect(calls, ['/one', '/two']);
+  });
+
+  test('counts only additional checkpoint space for matching resumable files', () async {
+    final root = await Directory.systemTemp.createTemp('beam-checkpoint-space-');
+    addTearDown(() => root.delete(recursive: true));
+    const transfer = '9f968005-ccbb-4707-b637-8e48d8c86870';
+    const digest = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    Future<void> createCheckpoint(String id, int bytes, {String hash = digest}) async {
+      final key = sha256.convert(utf8.encode('$transfer:$id')).toString();
+      await File(path.join(root.path, '$key.part')).writeAsBytes(List.filled(bytes, 1));
+      await File(path.join(root.path, '$key.json')).writeAsString(
+        jsonEncode({'version': 1, 'transferId': transfer, 'fileId': id, 'totalSize': 10, 'sha256': hash, 'chunks': []}),
+      );
+    }
+
+    await createCheckpoint('partial', 6);
+    await createCheckpoint('wrong-hash', 8, hash: 'different');
+    final bytes = await additionalCheckpointBytes(root, transfer, [
+      (id: 'partial', size: 10, hash: digest),
+      (id: 'wrong-hash', size: 10, hash: digest),
+      (id: 'missing', size: 10, hash: digest),
+    ]);
+    expect(bytes, 24);
+  });
+
+  test('does not credit a malformed or incomplete checkpoint', () async {
+    final root = await Directory.systemTemp.createTemp('beam-checkpoint-space-');
+    addTearDown(() => root.delete(recursive: true));
+    const transfer = '9f968005-ccbb-4707-b637-8e48d8c86870';
+    const digest = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    final key = sha256.convert(utf8.encode('$transfer:file')).toString();
+    await File(path.join(root.path, '$key.json')).writeAsString('invalid');
+    await File(path.join(root.path, '$key.part')).writeAsBytes([1, 2, 3]);
+    expect(await additionalCheckpointBytes(root, transfer, [(id: 'file', size: 10, hash: digest)]), 10);
   });
 }
