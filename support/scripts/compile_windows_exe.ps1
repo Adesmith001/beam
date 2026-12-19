@@ -1,8 +1,15 @@
 param(
-    [switch]$Unsigned
+    [switch]$Unsigned,
+    [string]$SignToolCommand
 )
 
 $ErrorActionPreference = 'Stop'
+if (-not $Unsigned -and [string]::IsNullOrWhiteSpace($SignToolCommand)) {
+    throw 'Provide -SignToolCommand for a signed installer, or use -Unsigned for a test build.'
+}
+if ($Unsigned -and -not [string]::IsNullOrWhiteSpace($SignToolCommand)) {
+    throw 'Use either -Unsigned or -SignToolCommand, not both.'
+}
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 $appDir = Join-Path $repoRoot 'app'
 $staging = Join-Path ([System.IO.Path]::GetTempPath()) ("beam-installer-" + [guid]::NewGuid().ToString('N'))
@@ -26,7 +33,11 @@ try {
     Copy-Item -LiteralPath (Join-Path $appDir 'assets/packaging/logo.ico') -Destination $payload
     Copy-Item -Path (Join-Path $repoRoot 'support/build/windows/x64/*') -Destination $payload -Recurse
     $arguments = @("/DPayloadDir=$payload", "/DResultDir=$result")
-    if ($Unsigned) { $arguments += '/DSkipSignTool' }
+    if ($Unsigned) {
+        $arguments += '/DSkipSignTool'
+    } else {
+        $arguments += "/SMySignTool=$SignToolCommand"
+    }
     $arguments += (Join-Path $repoRoot 'support/scripts/compile_windows_exe-inno.iss')
     & iscc @arguments
     if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed' }
