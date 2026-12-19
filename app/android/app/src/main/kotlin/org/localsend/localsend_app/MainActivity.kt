@@ -15,6 +15,7 @@ import android.os.Environment
 import android.os.StatFs
 import android.provider.DocumentsContract
 import android.provider.Settings
+import android.system.Os
 import android.webkit.MimeTypeMap
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -159,6 +160,20 @@ class MainActivity : FlutterActivity() {
                     val path = call.argument<String>("path")
                     val bytes = path?.let { runCatching { StatFs(it).availableBytes }.getOrNull() }
                     result.success(bytes)
+                }
+
+                "receiveStorageInfo" -> {
+                    val path = call.argument<String>("path")
+                    val info = path?.let {
+                        runCatching {
+                            // Emulated external storage is backed by the internal data volume,
+                            // even though its FUSE mount has a different device number.
+                            val emulated = runCatching { Environment.isExternalStorageEmulated(File(it)) }.getOrDefault(false)
+                            val volumePath = if (emulated) Environment.getDataDirectory().path else it
+                            mapOf("available" to StatFs(it).availableBytes, "volume" to Os.stat(volumePath).st_dev.toString())
+                        }.getOrNull()
+                    }
+                    result.success(info)
                 }
 
                 "requestLocalNetworkPermission" -> {

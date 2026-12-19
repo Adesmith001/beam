@@ -30,6 +30,16 @@ import Flutter
           let url = URL(fileURLWithPath: path, isDirectory: true)
           let values = try? url.resourceValues(forKeys: [.volumeAvailableCapacityKey])
           result(values?.volumeAvailableCapacity)
+        case "receiveStorageInfo":
+          guard let arguments = call.arguments as? [String: Any],
+                let path = arguments["path"] as? String,
+                let attributes = try? FileManager.default.attributesOfFileSystem(forPath: path),
+                let available = attributes[.systemFreeSize] as? NSNumber,
+                let volume = attributes[.systemNumber] as? NSNumber else {
+            result(nil)
+            return
+          }
+          result(["available": available, "volume": volume.stringValue])
         default:
           result(FlutterMethodNotImplemented)
         }

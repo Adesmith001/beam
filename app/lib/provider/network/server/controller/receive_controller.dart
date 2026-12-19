@@ -671,14 +671,10 @@ class ReceiveController {
           directBytes += file.size;
         }
       }
-      if (session.cacheDirectory == session.destinationDirectory) {
-        directBytes += galleryBytes;
-        galleryBytes = 0;
-      }
-      final capacities = await Future.wait([
-        if (directBytes > 0) _canStore(session.destinationDirectory, directBytes),
-        if (galleryBytes > 0) _canStore(session.cacheDirectory, galleryBytes),
-        if (session.beamTransferId != null && checkpointBytes > 0) _canStore(await getBeamCheckpointDirectory(), checkpointBytes),
+      final fits = await receiveStorageFits([
+        ReceiveStorageRequirement(session.destinationDirectory, directBytes),
+        ReceiveStorageRequirement(session.cacheDirectory, galleryBytes),
+        if (session.beamTransferId != null) ReceiveStorageRequirement(await getBeamCheckpointDirectory(), checkpointBytes),
       ]);
       final current = server.getStateOrNull()?.session;
       if (current == null ||
@@ -688,7 +684,7 @@ class ReceiveController {
           current.saveToGallery != session.saveToGallery) {
         return false;
       }
-      if (capacities.contains(false)) {
+      if (!fits) {
         final context = Routerino.context;
         if (context.mounted) {
           ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.receiveStorageFull)));
@@ -701,11 +697,6 @@ class ReceiveController {
         _checkingStorageForSession = null;
       }
     }
-  }
-
-  Future<bool> _canStore(String path, int bytes) async {
-    final available = await getAvailableReceiveBytes(path);
-    return available == null || available >= bytes;
   }
 
   HttpServerReceiveConfig _buildReceiveConfig(ReceiveSessionState session, Map<String, String> fileNameMap, String? checkpointDirectory) {
