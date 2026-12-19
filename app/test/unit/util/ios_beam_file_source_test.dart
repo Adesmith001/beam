@@ -66,24 +66,26 @@ void main() {
     expect((await iosBeamPhotoLibraryIfAuthorized())?.isLimited, isFalse);
   });
 
-  test('photo picker retains readable photos and reports failed selections', () async {
+  test('iOS pickers retain readable files and report failed selections', () async {
     final root = await Directory.systemTemp.createTemp('beam-ios-pick-');
     addTearDown(() => root.delete(recursive: true));
     final first = await File('${root.path}/first.jpg').writeAsBytes([1, 2]);
     final second = await File('${root.path}/second.mov').writeAsBytes([3, 4, 5]);
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      expect(call.method, 'pickPhotos');
-      return [
-        {'name': 'first.jpg', 'path': first.path},
-        {'error': 'compoundAsset'},
-        {'name': 'missing.jpg', 'path': '${root.path}/missing.jpg'},
-        {'name': 'second.mov', 'path': second.path},
-      ];
-    });
-    final result = await pickIosBeamPhotos();
-    expect(result.files.map((file) => file.name), ['first.jpg', 'second.mov']);
-    expect(result.files.map((file) => file.size), [2, 3]);
-    expect(result.failures, 2);
+    for (final method in ['pickPhotos', 'pickDocuments']) {
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        expect(call.method, method);
+        return [
+          {'name': 'first.jpg', 'path': first.path},
+          {'error': 'unavailable'},
+          {'name': 'missing.jpg', 'path': '${root.path}/missing.jpg'},
+          {'name': 'second.mov', 'path': second.path},
+        ];
+      });
+      final result = await (method == 'pickPhotos' ? pickIosBeamPhotos() : pickIosBeamDocuments());
+      expect(result.files.map((file) => file.name), ['first.jpg', 'second.mov']);
+      expect(result.files.map((file) => file.size), [2, 3]);
+      expect(result.failures, 2);
+    }
   });
 
   test('loads local thumbnail bytes only when requested', () async {

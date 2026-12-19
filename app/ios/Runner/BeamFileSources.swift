@@ -126,17 +126,14 @@ final class BeamFileSources: NSObject, UIDocumentPickerDelegate {
         return try self.saveFolder(folder, replacingID: replacingID)
       case .files:
         var staged: [[String: Any]] = []
-        do {
-          for url in urls {
+        for url in urls {
+          do {
             staged.append(try self.withScope(url) { try self.stageDocument(url, allowCloud: true) })
+          } catch {
+            staged.append(["error": (error as? BeamSourceError ?? .unavailable).rawValue])
           }
-          return staged
-        } catch {
-          for file in staged {
-            if let path = file["path"] as? String { try? self.fileManager.removeItem(atPath: path) }
-          }
-          throw error
         }
+        return staged
       }
     }
   }

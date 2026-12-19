@@ -16,11 +16,13 @@ Future<BeamFileEntry?> pickIosBeamFolder({String? replacingId}) async {
   return folder == null ? null : _entry(folder);
 }
 
-Future<List<CrossFile>> pickIosBeamDocuments() => _pickFiles('pickDocuments');
+Future<({List<CrossFile> files, int failures})> pickIosBeamDocuments() => _pickFiles('pickDocuments');
 
 /// The system may download the user's explicit selection from iCloud.
-Future<({List<CrossFile> files, int failures})> pickIosBeamPhotos() async {
-  final rows = await _channel.invokeListMethod<Map<Object?, Object?>>('pickPhotos');
+Future<({List<CrossFile> files, int failures})> pickIosBeamPhotos() => _pickFiles('pickPhotos');
+
+Future<({List<CrossFile> files, int failures})> _pickFiles(String method) async {
+  final rows = await _channel.invokeListMethod<Map<Object?, Object?>>(method);
   final files = <CrossFile>[];
   var failures = 0;
   for (final row in rows ?? const []) {
@@ -140,11 +142,6 @@ BeamFileEntry _entry(Map<Object?, Object?> data, {String? reason}) => _IosBeamEn
 String? _unavailableReason(BeamFileEntry entry) => entry is _IosBeamEntry ? entry.unavailableReason : null;
 
 DateTime? _timestamp(Object? milliseconds) => milliseconds is num ? DateTime.fromMillisecondsSinceEpoch(milliseconds.toInt(), isUtc: true) : null;
-
-Future<List<CrossFile>> _pickFiles(String method) async {
-  final files = await _channel.invokeListMethod<Map<Object?, Object?>>(method);
-  return Future.wait((files ?? []).map(_crossFile));
-}
 
 Future<CrossFile> _stage(String method, BeamFileEntry entry) async {
   if (entry.isDirectory || !entry.isAvailable) {

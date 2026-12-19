@@ -215,9 +215,14 @@ class FilesTab extends StatelessWidget {
 
   Future<void> _pickIosFiles(BuildContext context) async {
     try {
-      final files = await pickIosBeamDocuments();
+      final selection = await pickIosBeamDocuments();
       if (context.mounted) {
-        await _addFiles(context, files);
+        await _addFiles(context, selection.files);
+        if (selection.failures > 0 && context.mounted) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.fileUnavailable)));
+        }
+      } else {
+        await discardPreparedFiles(iosBeamDocuments, selection.files);
       }
     } catch (error) {
       if (context.mounted) {
