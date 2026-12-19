@@ -458,6 +458,7 @@ class MainActivity : FlutterActivity() {
                     data.data != null -> listOf(data.data!!)
                     else -> {
                         pendingResult?.error("Error", "Failed to access file", null)
+                        pendingResult = null
                         return
                     }
                 }
@@ -465,26 +466,27 @@ class MainActivity : FlutterActivity() {
                 val takeFlags: Int =
                     data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
 
-                val resultList = mutableListOf<FileInfo>()
-                for (uri in uriList) {
-                    contentResolver.takePersistableUriPermission(uri, takeFlags)
-                    val documentFile = FastDocumentFile.fromDocumentUri(this, uri)
-                    if (documentFile == null) {
-                        pendingResult?.error("Error", "Failed to access file", null)
-                        return
-                    }
-                    resultList.add(
-                        FileInfo(
-                            name = documentFile.name,
-                            size = documentFile.size,
-                            uri = uri.toString(),
-                            lastModified = documentFile.lastModified?.toRfc3339(),
+                try {
+                    val resultList = mutableListOf<FileInfo>()
+                    for (uri in uriList) {
+                        contentResolver.takePersistableUriPermission(uri, takeFlags)
+                        val documentFile = FastDocumentFile.fromDocumentUri(this, uri, throwOnError = true)
+                            ?: throw IllegalStateException("Selected file is unavailable")
+                        resultList.add(
+                            FileInfo(
+                                name = documentFile.name,
+                                size = documentFile.knownSize ?: -1L,
+                                uri = uri.toString(),
+                                lastModified = documentFile.lastModified?.toRfc3339(),
+                            )
                         )
-                    )
+                    }
+                    pendingResult?.success(resultList.map { it.toMap() })
+                } catch (e: Exception) {
+                    pendingResult?.error("FILE_READ_FAILED", "Failed to read the selected files", null)
+                } finally {
+                    pendingResult = null
                 }
-
-                pendingResult?.success(resultList.map { it.toMap() })
-                pendingResult = null
             }
         }
     }

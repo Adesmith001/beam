@@ -2,11 +2,10 @@ import 'dart:convert' show jsonDecode, utf8;
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:localsend_app/model/beam_file_source.dart';
 import 'package:localsend_app/model/beam_folder_selection.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
-import 'package:localsend_app/util/native/android_beam_file_source.dart';
+import 'package:localsend_app/util/native/android_content_size.dart';
 import 'package:localsend_app/util/native/cache_helper.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
 import 'package:localsend_app/util/native/cross_file_converters.dart';
@@ -394,7 +393,7 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
       names[relative.toLowerCase()] = file.uri;
       _logger.info('Add file $relative (${file.uri})');
 
-      final size = file.size < 0 ? await getAndroidContentSize(BeamFileEntry(id: file.uri, name: file.name, isDirectory: false)) : file.size;
+      final size = file.size < 0 ? await resolveAndroidContentSize(Uri.parse(file.uri)) : file.size;
       final crossFile = CrossFile(
         name: relative,
         fileType: file.name.guessFileType(),

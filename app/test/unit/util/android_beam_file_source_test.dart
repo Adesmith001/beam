@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/beam_file_source.dart';
 import 'package:localsend_app/util/native/android_beam_file_source.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android;
+import 'package:localsend_app/util/native/cross_file_converters.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -12,6 +13,20 @@ void main() {
   const document = '$tree/document/file';
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+  test('individually picked files resolve an unknown size and retain a known empty size', () async {
+    var calls = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'beamContentSize');
+      calls++;
+      return 37;
+    });
+    final unknown = android.FileInfo(name: 'unknown.txt', size: -1, uri: document, lastModified: null);
+    final empty = android.FileInfo(name: 'empty.txt', size: 0, uri: document, lastModified: null);
+    expect((await CrossFileConverters.convertFileInfo(unknown)).size, 37);
+    expect((await CrossFileConverters.convertFileInfo(empty)).size, 0);
+    expect(calls, 1);
+  });
 
   test('folder picker passes nested empty folder information through the platform channel', () async {
     messenger.setMockMethodCallHandler(channel, (call) async {

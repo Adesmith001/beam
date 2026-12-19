@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:localsend_app/model/beam_file_source.dart';
 import 'package:localsend_app/model/cross_file.dart';
+import 'package:localsend_app/util/native/android_content_size.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:uri_content/uri_content.dart';
@@ -107,20 +108,10 @@ Uri _readableUri(BeamFileEntry entry) {
 
 Stream<List<int>> _openRead(BeamFileEntry entry) => _uriContent.getContentStream(_readableUri(entry));
 
-/// Resolves a provider's unknown size without buffering its contents in memory.
-Future<int> getAndroidContentSize(BeamFileEntry entry) async {
-  final uri = _readableUri(entry);
-  return await _channel.invokeMethod<int>('beamContentSize', {'uri': uri.toString()}) ??
-      await _openRead(entry).fold<int>(0, (size, chunk) => size + chunk.length);
-}
-
 Future<CrossFile> _prepareSend(BeamFileEntry entry) async {
   final uri = _readableUri(entry);
   // Check the grant again and prefer the current descriptor size over cached listing metadata.
-  final size =
-      await _channel.invokeMethod<int>('beamContentSize', {'uri': uri.toString()}) ??
-      entry.size ??
-      await _openRead(entry).fold<int>(0, (size, chunk) => size + chunk.length);
+  final size = await resolveAndroidContentSize(uri, knownSize: entry.size);
   return CrossFileConverters.convertFileInfo(
     FileInfo(name: entry.name, size: size, uri: uri.toString(), lastModified: entry.modified?.toIso8601String()),
   );
