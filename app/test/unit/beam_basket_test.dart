@@ -42,6 +42,27 @@ void main() {
     expect(restored.read(selectedSendingFilesProvider).map((file) => file.bytes).toList(), ['Old'.codeUnits, 'Beam'.codeUnits]);
   });
 
+  test('the basket retains a missing file so the user can resolve it', () async {
+    final missing = CrossFile(
+      name: 'missing.txt',
+      fileType: FileType.text,
+      size: 4,
+      thumbnail: null,
+      asset: null,
+      path: p.join(Directory.systemTemp.path, 'beam-missing-file', 'missing.txt'),
+      bytes: null,
+      lastModified: null,
+      lastAccessed: null,
+    );
+    SharedPreferences.setMockInitialValues({
+      selectionBasketKey: [missing.serialize()],
+    });
+    final preferences = await SharedPreferences.getInstance();
+    final ref = RefenaContainer(overrides: [selectionPreferencesProvider.overrideWithValue(preferences)]);
+    addTearDown(ref.disposeContainer);
+    expect(ref.read(selectedSendingFilesProvider).single.name, 'missing.txt');
+  });
+
   test('the basket restores a photo by library ID instead of its temporary path', () async {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();

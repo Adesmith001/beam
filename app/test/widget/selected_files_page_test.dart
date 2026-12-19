@@ -1,7 +1,9 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/selected_files_page.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
@@ -18,6 +20,42 @@ class _TestSelection extends SelectedSendingFilesNotifier {
 }
 
 void main() {
+  testWidgets('a missing selected file is visible with a recovery warning', (tester) async {
+    final root = (await tester.runAsync(() => Directory.systemTemp.createTemp('beam-missing-selection-')))!;
+    addTearDown(() => root.delete(recursive: true));
+    final file = CrossFile(
+      name: 'missing.txt',
+      fileType: FileType.text,
+      size: 4,
+      thumbnail: null,
+      asset: null,
+      path: '${root.path}/missing.txt',
+      bytes: null,
+      lastModified: null,
+      lastAccessed: null,
+    );
+    await tester.pumpWidget(
+      RefenaScope(
+        overrides: [
+          selectedSendingFilesProvider.overrideWithNotifier((_) => _TestSelection([file])),
+        ],
+        child: MaterialApp(
+          theme: ThemeData(inputDecorationTheme: const InputDecorationTheme(fillColor: Colors.grey)),
+          home: const SelectedFilesPage(),
+        ),
+      ),
+    );
+    await tester.runAsync(() async {
+      for (var i = 0; i < 20 && find.text(t.beam.fileUnavailable).evaluate().isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump();
+      }
+    });
+    expect(find.text('missing.txt'), findsOneWidget);
+    expect(find.text(t.beam.fileUnavailable), findsOneWidget);
+    expect(find.byIcon(Icons.delete), findsOneWidget);
+  });
+
   Future<void> pumpSelection(WidgetTester tester, String text) async {
     final bytes = utf8.encode(text);
     await tester.pumpWidget(
