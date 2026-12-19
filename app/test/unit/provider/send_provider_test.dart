@@ -352,6 +352,11 @@ void main() {
     final saved = preferences.getStringList(SendHistoryStore.key)!.single;
     expect(saved, isNot(contains('/private/report.txt')));
     expect(saved, isNot(contains('secret-token')));
+    await SendRecoveryStore(preferences).save({session.sessionId: session.copyWith(status: SessionStatus.finishedWithErrors)});
+    final ref = RefenaContainer(overrides: [sendRecoveryPreferencesProvider.overrideWithValue(preferences)]);
+    addTearDown(ref.disposeContainer);
+    ref.notifier(sendProvider).cancelSession(session.sessionId);
+    expect(ref.read(sendHistoryProvider).single.status, SessionStatus.canceledBySender);
     expect(canResumeSend(session.copyWith(status: SessionStatus.paused)), isTrue);
     expect(canResumeSend(session.copyWith(status: SessionStatus.finishedWithErrors)), isFalse);
     expect(

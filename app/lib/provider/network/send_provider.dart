@@ -1064,9 +1064,12 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     }
     final remoteSessionId = sessionState.remoteSessionId;
 
-    _recordHistory(sessionState, SessionStatus.canceledBySender);
-
     _cancelRunningRequests(sessionState);
+
+    state = state.updateSession(
+      sessionId: sessionId,
+      state: (session) => session?.copyWith(status: SessionStatus.canceledBySender),
+    );
 
     if (remoteSessionId == null) {
       closeSession(sessionId);
