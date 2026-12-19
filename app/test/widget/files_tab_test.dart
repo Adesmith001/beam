@@ -30,10 +30,15 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text(t.beam.searchFiles));
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 500));
+    await tester.runAsync(() async {
+      await tester.tap(find.text(t.beam.searchFiles));
+      for (var i = 0; i < 20 && find.byType(BeamFileSearchPage).evaluate().isEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    });
     expect(find.byType(BeamFileSearchPage), findsOneWidget);
+    expect(await tester.runAsync(() => Directory('${temp.path}/Files').exists()), isTrue);
     debugDefaultTargetPlatformOverride = null;
   });
 

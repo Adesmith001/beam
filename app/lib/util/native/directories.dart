@@ -5,6 +5,21 @@ import 'package:localsend_app/util/native/channel/android_channel.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart' as path;
 
+/// Returns Beam's own files, separate from a desktop user's Documents folder.
+Future<Directory> getBeamAppFilesDirectory() async {
+  switch (defaultTargetPlatform) {
+    case TargetPlatform.android:
+    case TargetPlatform.iOS:
+      return path.getApplicationDocumentsDirectory();
+    case TargetPlatform.linux:
+    case TargetPlatform.macOS:
+    case TargetPlatform.windows:
+    case TargetPlatform.fuchsia:
+      final support = await path.getApplicationSupportDirectory();
+      return Directory(p.join(support.path, 'Files')).create(recursive: true);
+  }
+}
+
 Future<String> getDefaultDestinationDirectory() async {
   switch (defaultTargetPlatform) {
     case TargetPlatform.android:

@@ -12,6 +12,7 @@ import 'package:localsend_app/pages/selected_files_page.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/native/android_beam_file_source.dart';
 import 'package:localsend_app/util/native/app_owned_file_source.dart';
+import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:localsend_app/util/native/ios_beam_file_source.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
@@ -63,7 +64,7 @@ class FilesTab extends StatelessWidget {
 
   Future<void> _searchFiles(BuildContext context) async {
     try {
-      final documents = await getApplicationDocumentsDirectory();
+      final documents = await getBeamAppFilesDirectory();
       final support = await getApplicationSupportDirectory();
       final sources = <BeamFileIndexSource>[
         BeamFileIndexSource(id: 'beam', label: t.beam.appFiles, source: AppOwnedFileSource(documents)),
@@ -100,7 +101,7 @@ class FilesTab extends StatelessWidget {
 
   Future<void> _browseAppFiles(BuildContext context) async {
     try {
-      final source = AppOwnedFileSource(await getApplicationDocumentsDirectory());
+      final source = AppOwnedFileSource(await getBeamAppFilesDirectory());
       if (!context.mounted) {
         return;
       }
