@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/services.dart' show MethodChannel, PlatformException;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
@@ -205,6 +206,48 @@ void main() {
         .redux(selectedSendingFilesProvider)
         .dispatchAsync(AddAndroidDirectoryAction(android.PickDirectoryResult(directoryUri: folder, files: files)));
     expect(ref.read(selectedSendingFilesProvider).map((file) => file.name), ['Projects/Plans/note.txt', 'Projects/photo.jpg']);
+  });
+
+  test('Android folder selection resolves unknown sizes and preserves real empty files', () async {
+    const channel = MethodChannel('org.localsend.localsend_app/localsend');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'beamContentSize');
+      return 42;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    const folder = 'content://provider/tree/root';
+    final files = [
+      android.FileInfo(name: 'unknown.txt', size: -1, uri: '$folder/document/1', lastModified: null, relativePath: 'Root/unknown.txt'),
+      android.FileInfo(name: 'empty.txt', size: 0, uri: '$folder/document/2', lastModified: null, relativePath: 'Root/empty.txt'),
+    ];
+    await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsync(AddAndroidDirectoryAction(android.PickDirectoryResult(directoryUri: folder, files: files)));
+    expect(ref.read(selectedSendingFilesProvider).map((file) => file.size), [42, 0]);
+  });
+
+  test('Android folder selection remains unchanged if an unknown file cannot be read', () async {
+    const channel = MethodChannel('org.localsend.localsend_app/localsend');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (_) async => throw PlatformException(code: 'PERMISSION_DENIED'));
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    const folder = 'content://provider/tree/root';
+    final files = [
+      android.FileInfo(name: 'first.txt', size: 1, uri: '$folder/document/1', lastModified: null, relativePath: 'Root/first.txt'),
+      android.FileInfo(name: 'missing.txt', size: -1, uri: '$folder/document/2', lastModified: null, relativePath: 'Root/missing.txt'),
+    ];
+    await expectLater(
+      ref
+          .redux(selectedSendingFilesProvider)
+          .dispatchAsync(AddAndroidDirectoryAction(android.PickDirectoryResult(directoryUri: folder, files: files))),
+      throwsA(isA<PlatformException>()),
+    );
+    expect(ref.read(selectedSendingFilesProvider), isEmpty);
   });
 
   test('Android folder selection rejects unsafe provider paths without changing the basket', () async {

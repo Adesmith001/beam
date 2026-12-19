@@ -507,7 +507,7 @@ class MainActivity : FlutterActivity() {
                 files.add(
                     FileInfo(
                         name = file.name,
-                        size = file.size,
+                        size = file.knownSize ?: -1L,
                         uri = file.uri.toString(),
                         lastModified = file.lastModified?.toRfc3339(),
                         relativePath = childPath,

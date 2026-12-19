@@ -107,6 +107,13 @@ Uri _readableUri(BeamFileEntry entry) {
 
 Stream<List<int>> _openRead(BeamFileEntry entry) => _uriContent.getContentStream(_readableUri(entry));
 
+/// Resolves a provider's unknown size without buffering its contents in memory.
+Future<int> getAndroidContentSize(BeamFileEntry entry) async {
+  final uri = _readableUri(entry);
+  return await _channel.invokeMethod<int>('beamContentSize', {'uri': uri.toString()}) ??
+      await _openRead(entry).fold<int>(0, (size, chunk) => size + chunk.length);
+}
+
 Future<CrossFile> _prepareSend(BeamFileEntry entry) async {
   final uri = _readableUri(entry);
   // Check the grant again and prefer the current descriptor size over cached listing metadata.
