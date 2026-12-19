@@ -137,6 +137,37 @@ void main() {
     expect(selected.single.path, uri);
   });
 
+  test('a failed shared item does not discard other imported items', () async {
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    final errors = <Object>[];
+    final failures = await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsyncTakeResult(
+          AddFilesBestEffortAction<int>(
+            files: [1, 2, 3],
+            converter: (value) async {
+              if (value == 2) throw const FileSystemException('Unavailable');
+              return CrossFile(
+                name: '$value.txt',
+                fileType: FileType.text,
+                size: 1,
+                thumbnail: null,
+                asset: null,
+                path: '/$value.txt',
+                bytes: null,
+                lastModified: null,
+                lastAccessed: null,
+              );
+            },
+            onError: (error, _) => errors.add(error),
+          ),
+        );
+    expect(failures, 1);
+    expect(errors, hasLength(1));
+    expect(ref.read(selectedSendingFilesProvider).map((file) => file.name), ['1.txt', '3.txt']);
+  });
+
   test('folder selections retain nested paths and do not add the same files twice', () async {
     final root = await Directory.systemTemp.createTemp('beam-folder-test-');
     addTearDown(() async => root.delete(recursive: true));

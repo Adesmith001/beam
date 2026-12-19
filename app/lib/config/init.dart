@@ -303,7 +303,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
         final initialSharedPayload = await shareHandler.getInitialSharedMedia();
         if (initialSharedPayload != null) {
           hasInitialShare = true;
-          await ref.global.dispatchAsync(_HandleShareIntentAction(payload: initialSharedPayload));
+          await ref.global.dispatchAsync(_HandleShareIntentAction(payload: initialSharedPayload, onError: reportShareError));
           await shareHandler.resetInitialSharedMedia();
         }
       } catch (error, stackTrace) {
@@ -316,7 +316,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     _sharedMediaSubscription?.cancel(); // ignore: unawaited_futures
     _sharedMediaSubscription = shareHandler.sharedMediaStream.listen((SharedMedia payload) async {
       try {
-        await ref.global.dispatchAsync(_HandleShareIntentAction(payload: payload));
+        await ref.global.dispatchAsync(_HandleShareIntentAction(payload: payload, onError: reportShareError));
       } catch (error, stackTrace) {
         reportShareError(error, stackTrace);
       }
@@ -367,9 +367,11 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
 
 class _HandleShareIntentAction extends AsyncGlobalAction {
   final SharedMedia payload;
+  final void Function(Object, StackTrace) onError;
 
   _HandleShareIntentAction({
     required this.payload,
+    required this.onError,
   });
 
   @override
@@ -380,10 +382,11 @@ class _HandleShareIntentAction extends AsyncGlobalAction {
     }
     await ref
         .redux(selectedSendingFilesProvider)
-        .dispatchAsync(
-          AddFilesAction(
+        .dispatchAsyncTakeResult(
+          AddFilesBestEffortAction(
             files: payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[],
             converter: CrossFileConverters.convertSharedAttachment,
+            onError: onError,
           ),
         );
 

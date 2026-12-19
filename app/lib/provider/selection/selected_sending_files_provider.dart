@@ -219,6 +219,33 @@ class AddFilesAction<T> extends AsyncReduxAction<SelectedSendingFilesNotifier, L
   }
 }
 
+/// Adds readable files while counting items that could not be imported.
+class AddFilesBestEffortAction<T> extends AsyncReduxActionWithResult<SelectedSendingFilesNotifier, List<CrossFile>, int> {
+  final Iterable<T> files;
+  final Future<CrossFile> Function(T) converter;
+  final void Function(Object error, StackTrace stackTrace) onError;
+
+  AddFilesBestEffortAction({required this.files, required this.converter, required this.onError});
+
+  @override
+  Future<(List<CrossFile>, int)> reduce() async {
+    final added = <CrossFile>[];
+    final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
+    var failures = 0;
+    for (final item in files) {
+      try {
+        final file = await converter(item);
+        final key = _selectionIdentity(file);
+        if (key == null || selected.add(key)) added.add(file);
+      } catch (error, stackTrace) {
+        failures++;
+        onError(error, stackTrace);
+      }
+    }
+    return (List<CrossFile>.unmodifiable([...state, ...added]), failures);
+  }
+}
+
 /// Adds files inside the directory recursively.
 class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final String directoryPath;
