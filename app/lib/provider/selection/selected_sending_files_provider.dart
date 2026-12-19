@@ -177,14 +177,21 @@ class AddFilesAction<T> extends AsyncReduxAction<SelectedSendingFilesNotifier, L
   @override
   Future<List<CrossFile>> reduce() async {
     final newFiles = <CrossFile>[];
+    (String, String)? identity(CrossFile file) {
+      final assetId = file.asset?.id ?? SendRecoveryStore.assetIdFromPath(file.path);
+      if (assetId != null) return ('asset', assetId);
+      final path = file.path;
+      return path == null || path.isEmpty ? null : ('path', path);
+    }
+
+    final selected = <(String, String)>{for (final file in state) ?identity(file)};
     for (final file in files) {
       // we do it sequential because there are bugs
       //  https://github.com/fluttercandies/flutter_photo_manager/issues/589
 
       final crossFile = await converter(file);
-      final isAlreadySelect =
-          state.any((element) => element.isSameFile(otherFile: crossFile)) || newFiles.any((element) => element.isSameFile(otherFile: crossFile));
-      if (!isAlreadySelect) {
+      final key = identity(crossFile);
+      if (key == null || selected.add(key)) {
         newFiles.add(crossFile);
       }
     }

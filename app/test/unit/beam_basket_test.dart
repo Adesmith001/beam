@@ -62,4 +62,28 @@ void main() {
     expect(reopened.single.path, '/new/photo.jpg');
     await expectLater(SendRecoveryStore.reopenSelectedAssets([saved], lookup: (_) async => null), throwsA(isA<FileSystemException>()));
   });
+
+  test('distinct pathless photos and in-memory files remain selected', () async {
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    CrossFile file(String name, {AssetEntity? asset}) => CrossFile(
+      name: name,
+      fileType: FileType.image,
+      size: 1,
+      thumbnail: null,
+      asset: asset,
+      path: null,
+      bytes: asset == null ? [1] : null,
+      lastModified: null,
+      lastAccessed: null,
+    );
+    final first = file('one.jpg', asset: AssetEntity(id: 'one', typeInt: 1, width: 1, height: 1));
+    final second = file('two.jpg', asset: AssetEntity(id: 'two', typeInt: 1, width: 1, height: 1));
+    await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsync(
+          AddFilesAction(files: [first, second, first, file('three.png'), file('four.png')], converter: Future.value),
+        );
+    expect(ref.read(selectedSendingFilesProvider).map((item) => item.name), ['one.jpg', 'two.jpg', 'three.png', 'four.png']);
+  });
 }
