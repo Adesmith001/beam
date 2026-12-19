@@ -755,7 +755,7 @@ class ReceiveController {
   /// In addition to [closeSession], this method also
   /// - cancels the session on the Rust server so that further uploads fail
   /// - notifies the sender that the session has been canceled
-  void cancelSession() async {
+  void cancelSession() {
     final session = server.getStateOrNull()?.session;
     if (session == null) {
       // the server is not running
@@ -765,24 +765,28 @@ class ReceiveController {
     // fail further uploads
     server.ref.redux(parentIsolateProvider).dispatch(IsolateHttpServerCancelSessionAction(sessionId: session.sessionId));
 
-    // notify sender
+    // Close locally without waiting for an unreachable sender.
+    closeSession();
+    unawaited(_notifySenderOfCancellation(session));
+  }
+
+  Future<void> _notifySenderOfCancellation(ReceiveSessionState session) async {
     final target = session.sender;
+    final ip = target.ip;
+    if (ip == null) return;
     try {
-      server.ref
+      await server.ref
           .read(httpProvider)
           .pinnedTo(target.fingerprint)
-          // ignore: unawaited_futures
           .cancel(
             protocol: target.getProtocolType(),
-            ip: target.ip!,
+            ip: ip,
             port: target.port,
             sessionId: session.sessionId,
           );
     } catch (e) {
       _logger.warning('Failed to notify sender', e);
     }
-
-    closeSession();
   }
 
   void closeSession() {
