@@ -162,6 +162,7 @@ void main() {
     for (final files in [
       [item('safe.txt', 'safe.txt'), item('CON.txt', 'CON.txt')],
       [item('File.txt', 'File.txt'), item('file.txt', 'file.txt')],
+      [item('Folder%2Fone.txt', 'one.txt'), item('folder%2Ftwo.txt', 'two.txt')],
       [android.FileInfo(name: 'outside.txt', size: 1, uri: 'content://unrelated/document/1', lastModified: null)],
     ]) {
       await expectLater(

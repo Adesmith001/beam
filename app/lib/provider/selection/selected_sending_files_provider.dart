@@ -356,6 +356,7 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
     }
     if (!isTransferableFolderComponent(folderName)) throw const FormatException('Invalid folder name');
     final names = <String, String>{};
+    final directoryNames = <String, String>{};
 
     for (final file in result.files) {
       final relative = ContentUriHelper.guessRelativePathFromPickedFileContentUri(
@@ -368,6 +369,15 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
         throw const FormatException('Cannot determine a folder entry path');
       }
       if (!relative.split('/').every(isTransferableFolderComponent)) throw const FormatException('Invalid folder entry name');
+      var separator = relative.indexOf('/');
+      while (separator >= 0) {
+        final directory = relative.substring(0, separator);
+        final key = directory.toLowerCase();
+        final previousDirectory = directoryNames[key];
+        if (previousDirectory != null && previousDirectory != directory) throw const FormatException('Conflicting folder names');
+        directoryNames[key] = directory;
+        separator = relative.indexOf('/', separator + 1);
+      }
       final previous = names[relative.toLowerCase()];
       if (previous != null && previous != file.uri) throw const FormatException('Conflicting folder entry names');
       names[relative.toLowerCase()] = file.uri;
