@@ -48,7 +48,8 @@ void main() {
       lastModified: null,
       lastAccessed: null,
     );
-    await first.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: [photo], converter: Future.value));
+    await first.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: [photo, photo], converter: Future.value));
+    expect(first.read(selectedSendingFilesProvider), hasLength(1));
     await Future<void>.delayed(Duration.zero);
     final restored = createContainer();
     final saved = restored.read(selectedSendingFilesProvider).single;
