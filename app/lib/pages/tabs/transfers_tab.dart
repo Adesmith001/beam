@@ -188,10 +188,25 @@ class _TransferTile extends StatelessWidget {
               onPressed: () => context.ref.notifier(sendProvider).resumeSession(sessionId),
             )
           : canPause
+          ? Wrap(
+              children: [
+                IconButton(
+                  tooltip: t.beam.pause,
+                  icon: const Icon(Icons.pause),
+                  onPressed: () => context.ref.notifier(sendProvider).pauseSession(sessionId),
+                ),
+                IconButton(
+                  tooltip: t.general.cancel,
+                  icon: const Icon(Icons.close),
+                  onPressed: () => context.ref.notifier(sendProvider).cancelSession(sessionId),
+                ),
+              ],
+            )
+          : sending && (status == SessionStatus.waiting || status == SessionStatus.sending)
           ? IconButton(
-              tooltip: t.beam.pause,
-              icon: const Icon(Icons.pause),
-              onPressed: () => context.ref.notifier(sendProvider).pauseSession(sessionId),
+              tooltip: t.general.cancel,
+              icon: const Icon(Icons.close),
+              onPressed: () => context.ref.notifier(sendProvider).cancelSession(sessionId),
             )
           : null,
       onTap: status == SessionStatus.waiting
