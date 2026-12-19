@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
@@ -49,5 +51,11 @@ void main() {
     final saved = restored.read(selectedSendingFilesProvider).single;
     expect(SendRecoveryStore.assetIdFromPath(saved.path), 'photo:1');
     expect(saved.asset, isNull);
+    final reopened = await SendRecoveryStore.reopenSelectedAssets(
+      [saved],
+      lookup: (_) async => (entity: asset, path: '/new/photo.jpg', size: 3),
+    );
+    expect(reopened.single.path, '/new/photo.jpg');
+    await expectLater(SendRecoveryStore.reopenSelectedAssets([saved], lookup: (_) async => null), throwsA(isA<FileSystemException>()));
   });
 }

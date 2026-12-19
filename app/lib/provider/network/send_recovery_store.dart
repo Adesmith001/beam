@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
 import 'package:localsend_app/model/state/send/sending_file.dart';
 import 'package:localsend_isolates/model/device.dart';
@@ -36,6 +37,27 @@ class SendRecoveryStore {
     final file = await entity?.originFile;
     if (entity == null || file == null) return null;
     return (entity: entity, path: file.path, size: await File(file.path).length());
+  }
+
+  /// Resolves photo IDs before handing selected files to browser sharing.
+  static Future<List<CrossFile>> reopenSelectedAssets(
+    List<CrossFile> files, {
+    Future<({AssetEntity entity, String path, int size})?> Function(String id)? lookup,
+  }) async {
+    final resolver = lookup ?? _lookupAsset;
+    final reopened = <CrossFile>[];
+    for (final file in files) {
+      final id = file.asset?.id ?? assetIdFromPath(file.path);
+      if (id == null) {
+        reopened.add(file);
+        continue;
+      }
+      final source = await resolver(id);
+      if (source == null) throw FileSystemException('Photo library asset is no longer available', id);
+      if (source.size != file.size) throw FileSystemException('Photo library asset changed size', id);
+      reopened.add(file.copyWith(asset: source.entity, path: source.path));
+    }
+    return reopened;
   }
 
   /// Reopens photo-library sources from their stable IDs before retrying.
