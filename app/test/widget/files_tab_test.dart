@@ -1,16 +1,42 @@
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/pages/tabs/files_tab.dart';
+import 'package:localsend_app/pages/beam_file_search_page.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 void main() {
+  testWidgets('desktop search opens without requesting iOS file access', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final temp = (await tester.runAsync(() => Directory.systemTemp.createTemp('beam-desktop-search-')))!;
+    addTearDown(() => temp.delete(recursive: true));
+    const pathChannel = MethodChannel('plugins.flutter.io/path_provider');
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(pathChannel, (call) async => temp.path);
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(pathChannel, null));
+
+    await tester.pumpWidget(
+      RefenaScope(
+        child: MaterialApp(
+          home: Scaffold(body: FilesTab(onChooseDevice: () {})),
+        ),
+      ),
+    );
+    await tester.tap(find.text(t.beam.searchFiles));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.byType(BeamFileSearchPage), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   testWidgets('adds clipboard text only after the user selects it', (tester) async {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
       if (call.method == 'Clipboard.getData') return {'text': 'https://beam.example/path'};

@@ -81,7 +81,7 @@ class FilesTab extends StatelessWidget {
             sources.add(BeamFileIndexSource(id: 'android-${kind.name}', label: label, source: androidBeamMedia(kind), category: category));
           }
         }
-      } else {
+      } else if (checkPlatform([TargetPlatform.iOS])) {
         sources.add(BeamFileIndexSource(id: 'ios-folders', label: t.beam.connectedFolders, source: iosBeamDocuments));
         final photos = await iosBeamPhotoLibraryIfAuthorized();
         if (photos != null) {
@@ -321,20 +321,18 @@ class FilesTab extends StatelessWidget {
           BeamGlassPanel(
             child: Column(
               children: [
-                if (checkPlatformCanReceiveShareIntent())
-                  ListTile(
-                    leading: Icon(Icons.search, color: colors.primary),
-                    title: Text(t.beam.searchFiles),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async => _searchFiles(context),
-                  ),
-                if (checkPlatformCanReceiveShareIntent())
-                  ListTile(
-                    leading: Icon(Icons.folder_copy_outlined, color: colors.primary),
-                    title: Text(t.beam.appFiles),
-                    trailing: const Icon(Icons.chevron_right),
-                    onTap: () async => _browseAppFiles(context),
-                  ),
+                ListTile(
+                  leading: Icon(Icons.search, color: colors.primary),
+                  title: Text(t.beam.searchFiles),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async => _searchFiles(context),
+                ),
+                ListTile(
+                  leading: Icon(Icons.folder_copy_outlined, color: colors.primary),
+                  title: Text(t.beam.appFiles),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () async => _browseAppFiles(context),
+                ),
                 if (isAndroid || isIos)
                   ListTile(
                     leading: Icon(Icons.folder_open, color: colors.primary),
