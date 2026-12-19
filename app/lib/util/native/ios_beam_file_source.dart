@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:localsend_app/model/beam_file_source.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_isolates/util/file_path_helper.dart';
+import 'package:path/path.dart' as path;
+import 'package:path_provider/path_provider.dart';
 
 const _channel = MethodChannel('beam-ios-file-source');
 
@@ -36,7 +38,7 @@ Future<IosBeamPhotoSource?> iosBeamPhotoLibraryIfAuthorized() async {
 
 Future<void> manageIosBeamPhotoAccess() => _channel.invokeMethod<void>('managePhotoAccess');
 
-class IosBeamDocumentSource implements BeamFileSource {
+class IosBeamDocumentSource with _IosStagedCleanup implements BeamFileSource {
   const IosBeamDocumentSource();
 
   String? unavailableReason(BeamFileEntry entry) => _unavailableReason(entry);
@@ -54,7 +56,7 @@ class IosBeamDocumentSource implements BeamFileSource {
   Future<CrossFile> prepareSend(BeamFileEntry entry) => _stage('stageDocument', entry);
 }
 
-class IosBeamPhotoSource implements BeamFileSource {
+class IosBeamPhotoSource with _IosStagedCleanup implements BeamFileSource {
   final bool isLimited;
   final _unavailable = <String, String>{};
 
@@ -83,6 +85,20 @@ class IosBeamPhotoSource implements BeamFileSource {
         _unavailable[entry.id] = error.code;
       }
       rethrow;
+    }
+  }
+}
+
+mixin _IosStagedCleanup implements BeamPreparedFileCleanup {
+  @override
+  Future<void> discardPreparedFile(CrossFile file) async {
+    final filePath = file.path;
+    if (filePath == null) return;
+    final root = path.normalize(path.absolute((await getTemporaryDirectory()).path));
+    final candidate = path.normalize(path.absolute(filePath));
+    if (!path.isWithin(root, candidate) || !path.basename(candidate).startsWith('beam-')) return;
+    if (await FileSystemEntity.type(candidate, followLinks: false) == FileSystemEntityType.file) {
+      await File(candidate).delete();
     }
   }
 }

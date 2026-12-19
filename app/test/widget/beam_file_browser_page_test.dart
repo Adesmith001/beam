@@ -48,6 +48,13 @@ class _MixedFolderSource extends _OpaqueSource {
   };
 }
 
+class _DisposableFolderSource extends _MixedFolderSource implements BeamPreparedFileCleanup {
+  final discarded = <String?>[];
+
+  @override
+  Future<void> discardPreparedFile(CrossFile file) async => discarded.add(file.path);
+}
+
 void main() {
   test('folder components are valid on common destination filesystems', () {
     for (final name in ['CON', 'nul.txt', 'COM9.log', 'trail.', 'trail ', 'a/b', 'a\\b', 'a\u0085b', 'x' * 256]) {
@@ -73,6 +80,16 @@ void main() {
     expect(files.single.name, 'Project/Notes.txt');
     expect(skipped, ['Project/Empty']);
     await expectLater(prepareBeamFolder(source, _OpaqueSource.folder), throwsFormatException);
+  });
+
+  test('failed folder preparation discards staged files, while successful preparation keeps them', () async {
+    final source = _DisposableFolderSource();
+    await expectLater(prepareBeamFolder(source, _OpaqueSource.folder), throwsFormatException);
+    expect(source.discarded, ['content://provider/documents/456']);
+    source.discarded.clear();
+    final prepared = await prepareBeamFolder(source, _OpaqueSource.folder, onEmptyFolder: (_) {});
+    expect(prepared, hasLength(1));
+    expect(source.discarded, isEmpty);
   });
 
   testWidgets('selects a file inside an opaque provider folder', (tester) async {

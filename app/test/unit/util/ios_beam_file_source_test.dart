@@ -12,6 +12,26 @@ void main() {
 
   tearDown(() => messenger.setMockMethodCallHandler(channel, null));
 
+  test('discarding an iOS preparation removes only Beam temporary files', () async {
+    final root = await Directory.systemTemp.createTemp('beam-ios-cleanup-');
+    addTearDown(() => root.delete(recursive: true));
+    final staged = await File('${root.path}/beam-123.txt').writeAsString('staged');
+    final unrelated = await File('${root.path}/other.txt').writeAsString('keep');
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    messenger.setMockMethodCallHandler(paths, (_) async => root.path);
+    addTearDown(() => messenger.setMockMethodCallHandler(paths, null));
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'stageDocument');
+      return {'name': 'staged.txt', 'path': staged.path};
+    });
+    const source = IosBeamDocumentSource();
+    final prepared = await source.prepareSend(const BeamFileEntry(id: 'doc', name: 'staged.txt', isDirectory: false));
+    await source.discardPreparedFile(prepared.copyWith(path: unrelated.path));
+    expect(await unrelated.exists(), isTrue);
+    await source.discardPreparedFile(prepared);
+    expect(await staged.exists(), isFalse);
+  });
+
   test('search obtains existing limited Photos access without calling the permission prompt', () async {
     String? permission;
     messenger.setMockMethodCallHandler(channel, (call) async {

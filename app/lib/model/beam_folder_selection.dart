@@ -21,30 +21,35 @@ Future<List<CrossFile>> prepareBeamFolder(BeamFileSource source, BeamFileEntry f
   final directories = <String>{};
   final names = <String>{};
   final files = <CrossFile>[];
-  while (pending.isNotEmpty) {
-    final (entry: entry, parent: parent) = pending.removeFirst();
-    final name = entry.name;
-    if (!entry.isAvailable || !isTransferableFolderComponent(name)) {
-      throw const FormatException('The folder contains an unavailable item or invalid name');
-    }
-    final relative = parent.isEmpty ? name : '$parent/$name';
-    if (!names.add(relative.toLowerCase())) {
-      throw const FormatException('The folder contains conflicting names');
-    }
-    if (entry.isDirectory) {
-      if (!directories.add(entry.id)) {
-        throw const FormatException('The folder contains a directory cycle');
+  try {
+    while (pending.isNotEmpty) {
+      final (entry: entry, parent: parent) = pending.removeFirst();
+      final name = entry.name;
+      if (!entry.isAvailable || !isTransferableFolderComponent(name)) {
+        throw const FormatException('The folder contains an unavailable item or invalid name');
       }
-      final children = await source.list(directoryId: entry.id);
-      if (children.isEmpty) {
-        if (onEmptyFolder == null) throw const FormatException('Empty folders cannot be represented by the transfer protocol');
-        onEmptyFolder(relative);
-        continue;
+      final relative = parent.isEmpty ? name : '$parent/$name';
+      if (!names.add(relative.toLowerCase())) {
+        throw const FormatException('The folder contains conflicting names');
       }
-      pending.addAll(children.map((child) => (entry: child, parent: relative)));
-    } else {
-      files.add((await source.prepareSend(entry)).copyWith(name: relative));
+      if (entry.isDirectory) {
+        if (!directories.add(entry.id)) {
+          throw const FormatException('The folder contains a directory cycle');
+        }
+        final children = await source.list(directoryId: entry.id);
+        if (children.isEmpty) {
+          if (onEmptyFolder == null) throw const FormatException('Empty folders cannot be represented by the transfer protocol');
+          onEmptyFolder(relative);
+          continue;
+        }
+        pending.addAll(children.map((child) => (entry: child, parent: relative)));
+      } else {
+        files.add((await source.prepareSend(entry)).copyWith(name: relative));
+      }
     }
+    return files;
+  } catch (_) {
+    await discardPreparedFiles(source, files);
+    rethrow;
   }
-  return files;
 }
