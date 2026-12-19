@@ -19,6 +19,7 @@ class _MetadataApi extends Fake implements RustLibApi {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  setUpAll(() => RustLib.initMock(api: _MetadataApi()));
 
   test('the basket restores selection across container restarts', () async {
     SharedPreferences.setMockInitialValues({});
@@ -110,10 +111,24 @@ void main() {
     expect(selected.single.path, uri);
   });
 
+  test('folder selections retain nested paths and do not add the same files twice', () async {
+    final root = await Directory.systemTemp.createTemp('beam-folder-test-');
+    addTearDown(() async => root.delete(recursive: true));
+    final selected = await Directory('${root.path}/selected').create();
+    final nested = await Directory('${selected.path}/nested').create();
+    await File('${selected.path}/one.txt').writeAsString('one');
+    await File('${nested.path}/two.txt').writeAsString('two');
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(selected.path));
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(selected.path));
+    expect(ref.read(selectedSendingFilesProvider).map((item) => item.name).toSet(), {'selected/one.txt', 'selected/nested/two.txt'});
+    expect(ref.read(selectedSendingFilesProvider), hasLength(2));
+  });
+
   test(
     'folder selection does not follow links outside the selected folder',
     () async {
-      RustLib.initMock(api: _MetadataApi());
       final root = await Directory.systemTemp.createTemp('beam-folder-test-');
       addTearDown(() async => root.delete(recursive: true));
       final selected = await Directory('${root.path}/selected').create();
