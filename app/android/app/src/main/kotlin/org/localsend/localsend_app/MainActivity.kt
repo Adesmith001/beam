@@ -407,13 +407,17 @@ class MainActivity : FlutterActivity() {
                 val takeFlags: Int =
                     data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 if (uri != null) {
-                    contentResolver.takePersistableUriPermission(uri, takeFlags)
-
-                    val files = mutableListOf<FileInfo>()
-                    listFiles(uri, files)
-                    val resultData = PickDirectoryResult(uri.toString(), files)
-                    pendingResult?.success(resultData.toMap())
-                    pendingResult = null
+                    try {
+                        contentResolver.takePersistableUriPermission(uri, takeFlags)
+                        val files = mutableListOf<FileInfo>()
+                        listFiles(uri, files)
+                        val resultData = PickDirectoryResult(uri.toString(), files)
+                        pendingResult?.success(resultData.toMap())
+                    } catch (e: Exception) {
+                        pendingResult?.error("DIRECTORY_READ_FAILED", "Failed to read the selected directory", null)
+                    } finally {
+                        pendingResult = null
+                    }
                 } else {
                     pendingResult?.error("Error", "Failed to access directory", null)
                     pendingResult = null
@@ -482,7 +486,7 @@ class MainActivity : FlutterActivity() {
     private fun listFiles(uri: Uri, files: MutableList<FileInfo>) {
         val pickedDir: FastDocumentFile = FastDocumentFile.fromTreeUri(this, uri)
 
-        for (file in pickedDir.listFiles()) {
+        for (file in pickedDir.listFiles(throwOnError = true)) {
             if (file.isDirectory) {
                 // Recursive call
                 listFiles(file.uri, files)
@@ -495,6 +499,8 @@ class MainActivity : FlutterActivity() {
                         lastModified = file.lastModified?.toRfc3339(),
                     ),
                 )
+            } else {
+                throw IllegalStateException("Directory contains an item with an unknown type")
             }
         }
     }
