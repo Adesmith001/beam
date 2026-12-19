@@ -205,6 +205,15 @@ jobs:
       - name: Build Linux debug bundle
         working-directory: app
         run: flutter build linux --debug
+      - name: Archive Linux debug bundle
+        working-directory: app
+        run: tar -C build/linux/x64/debug/bundle -czf build/beam-linux-debug.tar.gz .
+      - name: Upload Linux debug bundle
+        uses: actions/upload-artifact@v6
+        with:
+          name: beam-linux-debug
+          path: app/build/beam-linux-debug.tar.gz
+          if-no-files-found: error
 
   macos-build:
     name: macOS unsigned debug build
