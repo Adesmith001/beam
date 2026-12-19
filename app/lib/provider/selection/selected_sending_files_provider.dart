@@ -28,7 +28,7 @@ const _uuid = Uuid();
 /// Manages files selected for sending.
 /// Will stay alive even after a session has been completed to send the same files to another device.
 final selectionPreferencesProvider = Provider<SharedPreferences?>((ref) => null);
-const _basketKey = 'beam.sendingBasket';
+const selectionBasketKey = 'beam.sendingBasket';
 Future<void> _basketSaveQueue = Future.value();
 
 (String, String)? _selectionIdentity(CrossFile file) {
@@ -56,7 +56,7 @@ final selectedSendingFilesProvider = ReduxProvider<SelectedSendingFilesNotifier,
 
 Future<void> _saveBasket(SharedPreferences preferences, List<CrossFile> files) async {
   try {
-    await preferences.setStringList(_basketKey, [
+    await preferences.setStringList(selectionBasketKey, [
       for (final file in files)
         if (file.asset != null || file.path != null || file.fileType == FileType.text)
           file.copyWith(asset: null, path: file.asset == null ? file.path : SendRecoveryStore.assetPath(file.asset!.id), thumbnail: null).serialize(),
@@ -74,7 +74,7 @@ class SelectedSendingFilesNotifier extends ReduxNotifier<List<CrossFile>> {
   @override
   List<CrossFile> init() {
     final files = <CrossFile>[];
-    for (final saved in preferences?.getStringList(_basketKey) ?? const <String>[]) {
+    for (final saved in preferences?.getStringList(selectionBasketKey) ?? const <String>[]) {
       try {
         final file = CrossFileMapper.deserialize(saved);
         final path = file.path;

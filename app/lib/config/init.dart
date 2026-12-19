@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:dart_mappable/dart_mappable.dart';
 import 'package:flutter/foundation.dart';
@@ -17,6 +18,7 @@ import 'package:localsend_app/provider/app_arguments_provider.dart';
 import 'package:localsend_app/provider/device_info_provider.dart';
 import 'package:localsend_app/provider/network/nearby_devices_provider.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
+import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/network/webrtc/signaling_provider.dart';
 import 'package:localsend_app/provider/persistence_provider.dart';
@@ -38,6 +40,7 @@ import 'package:localsend_app/util/native/context_menu_helper.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/device_info_helper.dart';
 import 'package:localsend_app/util/native/exit_helper.dart';
+import 'package:localsend_app/util/native/ios_staging_cleanup.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
@@ -55,6 +58,7 @@ import 'package:localsend_isolates/util/show_instance.dart';
 import 'package:localsend_isolates/util/transfer_notification.dart';
 import 'package:logging/logging.dart';
 import 'package:marionette_flutter/marionette_flutter.dart';
+import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/addons.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
@@ -159,6 +163,17 @@ Future<RefenaContainer> preInit(List<String> args) async {
   setDefaultRouteTransition();
 
   final sendRecoveryPreferences = await SharedPreferences.getInstance();
+  if (!kIsWeb && Platform.isIOS) {
+    try {
+      await pruneUnusedIosStaging(
+        support: await getApplicationSupportDirectory(),
+        basketRecords: sendRecoveryPreferences.getStringList(selectionBasketKey) ?? const [],
+        recoveryRecords: sendRecoveryPreferences.getStringList(SendRecoveryStore.key) ?? const [],
+      );
+    } catch (error, stackTrace) {
+      _logger.warning('Could not clean old iOS staging files', error, stackTrace);
+    }
+  }
 
   final container = RefenaContainer(
     observers: [
