@@ -206,6 +206,25 @@ jobs:
         working-directory: app
         run: flutter build linux --debug
 
+  macos-build:
+    name: macOS unsigned debug build
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Flutter
+        uses: flutter-actions/setup-flutter@v4
+        with:
+          version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - name: Set up Rust
+        run: rustup toolchain install --profile minimal
+      - name: Prepare Flutter and CocoaPods configuration
+        working-directory: app
+        run: flutter build macos --debug --config-only
+      - name: Build macOS app and share extension without signing
+        working-directory: app
+        run: xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Debug -derivedDataPath build/macos_ci CODE_SIGNING_ALLOWED=NO build
+
   windows-build:
     name: Windows debug build
     runs-on: windows-latest
@@ -278,10 +297,10 @@ jobs:
   merge-check:
     name: Beam CI
     if: ${{ always() }}
-    needs: [format, test, rust, packaging, mobile-build, linux-build, windows-build]
+    needs: [format, test, rust, packaging, mobile-build, linux-build, windows-build, macos-build]
     runs-on: ubuntu-latest
     steps:
       - name: Require every CI job to succeed
         env:
           RESULTS: ${{ join(needs.*.result, ',') }}
-        run: test "$RESULTS" = "success,success,success,success,success,success,success"
+        run: test "$RESULTS" = "success,success,success,success,success,success,success,success"
