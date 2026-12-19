@@ -27,6 +27,9 @@ bool sameSendRecipient(Device a, Device b) {
   if (a.fingerprint.isNotEmpty && b.fingerprint.isNotEmpty) {
     return a.fingerprint.toUpperCase() == b.fingerprint.toUpperCase();
   }
+  if (a.fingerprint.isNotEmpty || b.fingerprint.isNotEmpty) {
+    return false;
+  }
   if (a.signalingId != null && b.signalingId != null) {
     return a.signalingId == b.signalingId;
   }

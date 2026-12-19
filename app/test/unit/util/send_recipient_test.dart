@@ -16,5 +16,6 @@ void main() {
     final other = Device.empty.copyWith(ip: '127.0.0.1', port: 2);
     expect(sameSendRecipient(first, other), isFalse);
     expect(sameSendRecipient(Device.empty, Device.empty), isFalse);
+    expect(sameSendRecipient(first, first.copyWith(fingerprint: 'ABC')), isFalse);
   });
 }
