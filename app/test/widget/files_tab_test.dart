@@ -16,6 +16,47 @@ import 'package:localsend_isolates/model/file_type.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 void main() {
+  testWidgets('cancelling the Android file picker leaves the current screen open', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    const channel = MethodChannel('org.localsend.localsend_app/localsend');
+    final result = Completer<Object?>();
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) {
+      expect(call.method, 'pickFiles');
+      return result.future;
+    });
+    addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    await tester.pumpWidget(
+      RefenaScope(
+        child: MaterialApp(
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: TextButton(
+                onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => Scaffold(body: FilesTab(onChooseDevice: () {})),
+                  ),
+                ),
+                child: const Text('Open files'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Open files'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t.sendTab.picker.file));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byType(LoadingDialog), findsOneWidget);
+    result.completeError(PlatformException(code: 'CANCELED'));
+    await tester.pumpAndSettle();
+    expect(find.byType(LoadingDialog), findsNothing);
+    expect(find.byType(FilesTab), findsOneWidget);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
   testWidgets('iOS document picker explains possible cloud downloads before opening', (tester) async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
