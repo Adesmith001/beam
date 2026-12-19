@@ -6,9 +6,16 @@ import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android;
 import 'package:localsend_isolates/model/file_type.dart';
+import 'package:localsend_isolates/rust/api/model.dart' show FileMetadata;
+import 'package:localsend_isolates/rust/frb_generated.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:wechat_assets_picker/wechat_assets_picker.dart';
+
+class _MetadataApi extends Fake implements RustLibApi {
+  @override
+  Future<FileMetadata?> crateApiMetadataReadFileMetadata({required String path}) async => null;
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -102,4 +109,23 @@ void main() {
     expect(selected.single.name, 'Documents/Test.pdf');
     expect(selected.single.path, uri);
   });
+
+  test(
+    'folder selection does not follow links outside the selected folder',
+    () async {
+      RustLib.initMock(api: _MetadataApi());
+      final root = await Directory.systemTemp.createTemp('beam-folder-test-');
+      addTearDown(() async => root.delete(recursive: true));
+      final selected = await Directory('${root.path}/selected').create();
+      final outside = await Directory('${root.path}/outside').create();
+      await File('${selected.path}/inside.txt').writeAsString('inside');
+      await File('${outside.path}/outside.txt').writeAsString('outside');
+      await Link('${selected.path}/link').create(outside.path);
+      final ref = RefenaContainer();
+      addTearDown(ref.disposeContainer);
+      await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddDirectoryAction(selected.path));
+      expect(ref.read(selectedSendingFilesProvider).map((item) => item.name), ['selected/inside.txt']);
+    },
+    skip: Platform.isWindows ? 'Creating symbolic links requires Windows developer privileges' : false,
+  );
 }
