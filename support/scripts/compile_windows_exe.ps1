@@ -1,19 +1,46 @@
-cd app
+param(
+    [switch]$Unsigned
+)
 
-fvm flutter clean
-fvm flutter pub get
-fvm flutter build windows
+$ErrorActionPreference = 'Stop'
+$repoRoot = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
+$appDir = Join-Path $repoRoot 'app'
+$staging = Join-Path ([System.IO.Path]::GetTempPath()) ("beam-installer-" + [guid]::NewGuid().ToString('N'))
+$payload = Join-Path $staging 'payload'
+$result = Join-Path $staging 'result'
+$releaseDir = Join-Path $repoRoot 'build/releases'
 
-Remove-Item "D:\inno" -Force  -Recurse -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force -Path "D:\inno"
-Copy-Item -Path "build\windows\x64\runner\Release\*" -Destination "D:\inno" -Recurse
-Copy-Item -Path "assets\packaging\logo.ico" -Destination "D:\inno"
+try {
+    New-Item -ItemType Directory -Path $payload, $result -Force | Out-Null
+    Push-Location $appDir
+    try {
+        & fvm flutter pub get
+        if ($LASTEXITCODE -ne 0) { throw 'Flutter dependency resolution failed' }
+        & fvm flutter build windows --release
+        if ($LASTEXITCODE -ne 0) { throw 'Windows build failed' }
+    } finally {
+        Pop-Location
+    }
 
-cd ..
+    Copy-Item -Path (Join-Path $appDir 'build/windows/x64/runner/Release/*') -Destination $payload -Recurse
+    Copy-Item -LiteralPath (Join-Path $appDir 'assets/packaging/logo.ico') -Destination $payload
+    Copy-Item -Path (Join-Path $repoRoot 'support/build/windows/x64/*') -Destination $payload -Recurse
+    $arguments = @("/DPayloadDir=$payload", "/DResultDir=$result")
+    if ($Unsigned) { $arguments += '/DSkipSignTool' }
+    $arguments += (Join-Path $repoRoot 'support/scripts/compile_windows_exe-inno.iss')
+    & iscc @arguments
+    if ($LASTEXITCODE -ne 0) { throw 'Inno Setup compilation failed' }
 
-Copy-Item -Path "support\build\windows\x64\*" -Destination "D:\inno" -Recurse
-Remove-Item "D:\inno-result" -Force  -Recurse -ErrorAction SilentlyContinue
-New-Item -ItemType Directory -Force -Path "D:\inno-result"
-iscc .\support\scripts\compile_windows_exe-inno.iss
-
-Write-Output 'Generated Windows exe installer!'
+    New-Item -ItemType Directory -Path $releaseDir -Force | Out-Null
+    Copy-Item -LiteralPath (Join-Path $result 'beam.exe') -Destination (Join-Path $releaseDir 'beam.exe')
+    Write-Output "Created $(Join-Path $releaseDir 'beam.exe')"
+} finally {
+    if (Test-Path -LiteralPath $staging) {
+        $resolvedStaging = (Resolve-Path -LiteralPath $staging).Path
+        $tempRoot = (Resolve-Path -LiteralPath ([System.IO.Path]::GetTempPath())).Path.TrimEnd('\') + '\'
+        if (-not $resolvedStaging.StartsWith($tempRoot, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Refusing to remove staging outside the temporary directory: $resolvedStaging"
+        }
+        Remove-Item -LiteralPath $resolvedStaging -Recurse -Force
+    }
+}
