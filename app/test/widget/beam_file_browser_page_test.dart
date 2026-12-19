@@ -49,6 +49,15 @@ class _MixedFolderSource extends _OpaqueSource {
 }
 
 void main() {
+  test('folder components are valid on common destination filesystems', () {
+    for (final name in ['CON', 'nul.txt', 'COM9.log', 'trail.', 'trail ', 'a/b', 'a\\b', 'a\u0085b', 'x' * 256]) {
+      expect(isTransferableFolderComponent(name), isFalse, reason: name);
+    }
+    for (final name in ['console.txt', 'com10', 'holiday photo.jpg', '文件.txt']) {
+      expect(isTransferableFolderComponent(name), isTrue, reason: name);
+    }
+  });
+
   test('preparing a folder preserves the relative name and provider URI', () async {
     final source = _OpaqueSource();
     final folder = (await source.list()).single;
