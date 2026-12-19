@@ -106,6 +106,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Check AppImage build script
         run: bash support/scripts/test_linux_appimage_script.sh
+      - name: Check store build options
+        run: python3 support/scripts/test_validate_store_inputs.py
       - name: Extract version from pubspec.yaml
         id: pubspec_version
         run: |
