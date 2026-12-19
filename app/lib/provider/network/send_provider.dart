@@ -449,7 +449,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
             if (state[sessionId] != null) {
               // Errors caused by the cancellation are not logged.
               _logger.warning('Could not calculate the checksum of ${file.name}', e);
-              if (beamSupported) {
+              if (beamSupported || resumedFiles?[id]?.file.hash != null) {
                 state = state.updateSession(
                   sessionId: sessionId,
                   state: (s) => s?.copyWith(
