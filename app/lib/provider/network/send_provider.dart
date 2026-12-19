@@ -41,6 +41,20 @@ import 'package:uuid/uuid.dart';
 const _uuid = Uuid();
 final _logger = Logger('Send');
 final sendRecoveryPreferencesProvider = Provider<SharedPreferences?>((ref) => null);
+final sendHistoryProvider = NotifierProvider<SendHistoryNotifier, List<SendHistoryEntry>>((ref) => SendHistoryNotifier());
+
+class SendHistoryNotifier extends Notifier<List<SendHistoryEntry>> {
+  @override
+  List<SendHistoryEntry> init() {
+    final preferences = ref.read(sendRecoveryPreferencesProvider);
+    return preferences == null ? [] : SendHistoryStore(preferences).read();
+  }
+
+  void add(SendHistoryEntry entry) {
+    state = [entry, ...state.where((existing) => existing.id != entry.id)].take(SendHistoryStore.maxEntries).toList();
+  }
+}
+
 Future<void> _sendRecoverySaveQueue = Future.value();
 Future<void> _sendHistorySaveQueue = Future.value();
 
@@ -1098,6 +1112,7 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     final preferences = ref.read(sendRecoveryPreferencesProvider);
     if (preferences == null || session.files.isEmpty) return;
     final entry = SendHistoryEntry.fromSession(session, status);
+    ref.notifier(sendHistoryProvider).add(entry);
     _sendHistorySaveQueue = _sendHistorySaveQueue
         .then((_) => SendHistoryStore(preferences).record(entry))
         .catchError((Object error, StackTrace stackTrace) => _logger.warning('Could not save send history', error, stackTrace));

@@ -412,6 +412,7 @@ void main() {
     expect(recovered?.status, SessionStatus.finishedWithErrors);
     ref.notifier(sendProvider).cancelQueuedSession(queued.single.id);
     expect(ref.read(queuedSendProvider), isEmpty);
+    expect(ref.read(sendHistoryProvider).first.status, SessionStatus.canceledBySender);
     client.prepareUploadResponse.complete(
       const PrepareUploadResult(
         statusCode: 200,
