@@ -154,9 +154,14 @@ class FilesTab extends StatelessWidget {
     try {
       final kind = choice.kind;
       if (kind == null) {
-        final files = await pickAndroidBeamVisualMedia();
+        final selection = await _withPickerProgress(context, pickAndroidBeamVisualMedia);
         if (context.mounted) {
-          await _addFiles(context, files);
+          await _addFiles(context, selection.files);
+          if (selection.failures > 0 && context.mounted) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.fileUnavailable)));
+          }
+        } else {
+          await discardAndroidPickerStagedFiles(selection.files);
         }
         return;
       }
@@ -218,7 +223,7 @@ class FilesTab extends StatelessWidget {
   Future<void> _pickIosFiles(BuildContext context) async {
     try {
       if (!await _confirmIosPicker(context, t.sendTab.picker.file) || !context.mounted) return;
-      final selection = await _withIosPickerProgress(context, pickIosBeamDocuments);
+      final selection = await _withPickerProgress(context, pickIosBeamDocuments);
       if (context.mounted) {
         await _addFiles(context, selection.files);
         if (selection.failures > 0 && context.mounted) {
@@ -248,7 +253,7 @@ class FilesTab extends StatelessWidget {
       ) ==
       true;
 
-  Future<T> _withIosPickerProgress<T>(BuildContext context, Future<T> Function() pick) async {
+  Future<T> _withPickerProgress<T>(BuildContext context, Future<T> Function() pick) async {
     final navigator = Navigator.of(context, rootNavigator: true);
     final route = DialogRoute<void>(context: context, builder: (_) => const LoadingDialog(), barrierDismissible: false);
     unawaited(navigator.push(route));
@@ -301,7 +306,7 @@ class FilesTab extends StatelessWidget {
         case _IosMediaAction.pick:
           final confirmed = await _confirmIosPicker(context, t.beam.choosePhotosAndVideos);
           if (confirmed && context.mounted) {
-            final selection = await _withIosPickerProgress(context, pickIosBeamPhotos);
+            final selection = await _withPickerProgress(context, pickIosBeamPhotos);
             if (context.mounted) {
               await _addFiles(context, selection.files);
               if (selection.failures > 0 && context.mounted) {

@@ -33,14 +33,15 @@ import 'package:localsend_app/provider/whats_new_provider.dart';
 import 'package:localsend_app/provider/window_dimensions_provider.dart';
 import 'package:localsend_app/util/changelog.dart';
 import 'package:localsend_app/util/i18n.dart';
+import 'package:localsend_app/util/native/android_beam_file_source.dart';
 import 'package:localsend_app/util/native/autostart_helper.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart';
 import 'package:localsend_app/util/native/context_menu_helper.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/native/device_info_helper.dart';
 import 'package:localsend_app/util/native/exit_helper.dart';
-import 'package:localsend_app/util/native/ios_staging_cleanup.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
+import 'package:localsend_app/util/native/mobile_staging_cleanup.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
 import 'package:localsend_app/util/notification_strings.dart';
@@ -162,15 +163,16 @@ Future<RefenaContainer> preInit(List<String> args) async {
   setDefaultRouteTransition();
 
   final sendRecoveryPreferences = await SharedPreferences.getInstance();
-  if (!kIsWeb && Platform.isIOS) {
+  if (!kIsWeb && (Platform.isIOS || Platform.isAndroid)) {
     try {
-      await pruneUnusedIosStaging(
-        support: await getApplicationSupportDirectory(),
+      await pruneUnusedMobileStaging(
+        support: Platform.isIOS ? await getApplicationSupportDirectory() : (await getAndroidBeamStagingRoot()).parent,
+        directoryName: Platform.isIOS ? 'beam-ios-staging' : 'beam-android-staging',
         basketRecords: sendRecoveryPreferences.getStringList(selectionBasketKey) ?? const [],
         recoveryRecords: sendRecoveryPreferences.getStringList(SendRecoveryStore.key) ?? const [],
       );
     } catch (error, stackTrace) {
-      _logger.warning('Could not clean old iOS staging files', error, stackTrace);
+      _logger.warning('Could not clean old mobile staging files', error, stackTrace);
     }
   }
 

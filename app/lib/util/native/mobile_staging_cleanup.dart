@@ -8,8 +8,9 @@ final _stagedName = RegExp(r'^beam-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-
 
 /// Removes old, unreferenced native picker copies before the app accepts new work.
 /// Malformed or unknown persistence records stop cleanup rather than risking data loss.
-Future<int> pruneUnusedIosStaging({
+Future<int> pruneUnusedMobileStaging({
   required Directory support,
+  required String directoryName,
   required Iterable<String> basketRecords,
   required Iterable<String> recoveryRecords,
   DateTime? now,
@@ -40,7 +41,8 @@ Future<int> pruneUnusedIosStaging({
     return 0;
   }
 
-  final root = Directory(path.join(support.path, 'beam-ios-staging'));
+  if (!const {'beam-ios-staging', 'beam-android-staging'}.contains(directoryName)) throw ArgumentError.value(directoryName, 'directoryName');
+  final root = Directory(path.join(support.path, directoryName));
   if (await FileSystemEntity.type(root.path, followLinks: false) != FileSystemEntityType.directory) return 0;
   final cutoff = (now ?? DateTime.now()).subtract(const Duration(days: 7));
   var scanned = 0;
