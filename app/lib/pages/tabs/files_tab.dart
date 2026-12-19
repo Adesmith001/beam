@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -18,6 +19,7 @@ import 'package:localsend_app/util/native/file_picker.dart';
 import 'package:localsend_app/util/native/ios_beam_file_source.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/beam_glass_panel.dart';
+import 'package:localsend_app/widget/dialogs/loading_dialog.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:path/path.dart' as path;
@@ -216,7 +218,7 @@ class FilesTab extends StatelessWidget {
   Future<void> _pickIosFiles(BuildContext context) async {
     try {
       if (!await _confirmIosPicker(context, t.sendTab.picker.file) || !context.mounted) return;
-      final selection = await pickIosBeamDocuments();
+      final selection = await _withIosPickerProgress(context, pickIosBeamDocuments);
       if (context.mounted) {
         await _addFiles(context, selection.files);
         if (selection.failures > 0 && context.mounted) {
@@ -245,6 +247,17 @@ class FilesTab extends StatelessWidget {
         ),
       ) ==
       true;
+
+  Future<T> _withIosPickerProgress<T>(BuildContext context, Future<T> Function() pick) async {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<void>(context: context, builder: (_) => const LoadingDialog(), barrierDismissible: false);
+    unawaited(navigator.push(route));
+    try {
+      return await pick();
+    } finally {
+      if (route.isActive) navigator.removeRoute(route);
+    }
+  }
 
   Future<void> _showIosMedia(BuildContext context) async {
     final choices = {
@@ -288,7 +301,7 @@ class FilesTab extends StatelessWidget {
         case _IosMediaAction.pick:
           final confirmed = await _confirmIosPicker(context, t.beam.choosePhotosAndVideos);
           if (confirmed && context.mounted) {
-            final selection = await pickIosBeamPhotos();
+            final selection = await _withIosPickerProgress(context, pickIosBeamPhotos);
             if (context.mounted) {
               await _addFiles(context, selection.files);
               if (selection.failures > 0 && context.mounted) {
