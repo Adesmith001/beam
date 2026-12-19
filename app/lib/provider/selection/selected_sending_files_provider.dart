@@ -460,6 +460,8 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
       } else if (directory.existsSync()) {
         await dispatchAsync(AddDirectoryAction(arg));
         filesAdded = true;
+      } else {
+        onShareError?.call(FileSystemException('File or folder is unavailable', arg), StackTrace.current);
       }
     }
 

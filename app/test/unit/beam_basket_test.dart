@@ -221,6 +221,21 @@ void main() {
     expect(ref.read(selectedSendingFilesProvider).single.bytes, 'hello'.codeUnits);
   });
 
+  test('unavailable launch files report an error while later text is retained', () async {
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    final missing = '${Directory.systemTemp.path}/beam-missing-${DateTime.now().microsecondsSinceEpoch}';
+    final errors = <Object>[];
+    final added = await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsyncTakeResult(
+          LoadSelectionFromArgsAction([missing, '--text', 'hello'], onShareError: (error, _) => errors.add(error)),
+        );
+    expect(added, isTrue);
+    expect(errors.single, isA<FileSystemException>());
+    expect(ref.read(selectedSendingFilesProvider).single.bytes, 'hello'.codeUnits);
+  });
+
   test('folder selections retain nested paths and do not add the same files twice', () async {
     final root = await Directory.systemTemp.createTemp('beam-folder-test-');
     addTearDown(() async => root.delete(recursive: true));
