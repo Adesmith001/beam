@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/beam_file_source.dart';
+import 'package:localsend_app/model/beam_folder_selection.dart';
 import 'package:localsend_app/util/native/ios_beam_file_source.dart';
 
 void main() {
@@ -143,6 +144,24 @@ void main() {
     expect(file.name, 'Report.pdf');
     expect(file.size, 3);
     expect(file.path, staged.path);
+  });
+
+  test('hidden documents remain visible and unavailable links prevent a partial folder selection', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'listDocuments');
+      return [
+        {'id': 'folder/link', 'name': 'link', 'isDirectory': false, 'reason': 'unavailable'},
+        {'id': 'folder/.notes', 'name': '.notes', 'isDirectory': false, 'size': 4},
+      ];
+    });
+    final entries = await iosBeamDocuments.list(directoryId: 'folder');
+    expect(entries.map((entry) => entry.name), ['link', '.notes']);
+    expect(entries.first.isAvailable, isFalse);
+    expect(entries.last.isAvailable, isTrue);
+    await expectLater(
+      prepareBeamFolder(iosBeamDocuments, const BeamFileEntry(id: 'folder', name: 'Folder', isDirectory: true)),
+      throwsFormatException,
+    );
   });
 
   test('marks unsupported and discovered cloud-only originals unavailable', () async {

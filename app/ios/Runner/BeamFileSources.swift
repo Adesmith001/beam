@@ -233,15 +233,18 @@ final class BeamFileSources: NSObject, UIDocumentPickerDelegate {
           .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey, .isPackageKey, .fileSizeKey, .contentModificationDateKey,
           .isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey,
         ]
-        return try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys), options: [.skipsHiddenFiles])
-          .compactMap { child -> [String: Any]? in
+        return try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys), options: [])
+          .map { child -> [String: Any] in
             let name = child.lastPathComponent
             var item: [String: Any] = ["id": id + "/" + name, "name": name, "isDirectory": false]
             guard let values = try? child.resourceValues(forKeys: keys) else {
               item["reason"] = BeamSourceError.unavailable.rawValue
               return item
             }
-            guard values.isSymbolicLink != true else { return nil }
+            if values.isSymbolicLink == true {
+              item["reason"] = BeamSourceError.unavailable.rawValue
+              return item
+            }
             item["isDirectory"] = values.isDirectory == true && values.isPackage != true
             if values.isPackage == true || (values.isDirectory != true && values.isRegularFile != true) {
               item["reason"] = BeamSourceError.unavailable.rawValue
