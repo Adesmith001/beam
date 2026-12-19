@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
@@ -16,11 +17,23 @@ import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
+import 'package:wechat_assets_picker/wechat_assets_picker.dart';
 
 Future<bool> _selectedFileAvailable(CrossFile file) async {
   final path = file.path;
-  if (file.asset != null || path == null || path.startsWith('content://') || SendRecoveryStore.assetIdFromPath(path) != null) return true;
-  return File(path).exists();
+  final assetId = file.asset?.id ?? SendRecoveryStore.assetIdFromPath(path);
+  try {
+    if (assetId != null) return await AssetEntity.fromId(assetId) != null;
+    if (path == null) return true;
+    if (path.startsWith('content://')) {
+      // Opening a descriptor checks the grant without reading file bytes in Beam.
+      await const MethodChannel('org.localsend.localsend_app/localsend').invokeMethod<int>('beamContentSize', {'uri': path});
+      return true;
+    }
+    return await File(path).exists();
+  } catch (_) {
+    return false;
+  }
 }
 
 class SelectedFilesPage extends StatelessWidget {
@@ -90,7 +103,7 @@ class SelectedFilesPage extends StatelessWidget {
                           splashFactory: NoSplash.splashFactory,
                           highlightColor: Colors.transparent,
                           hoverColor: Colors.transparent,
-                          onTap: file.path != null && !unavailable ? () async => openFile(context, file.fileType, file.path!) : null,
+                          onTap: file.path != null && snapshot.data == true ? () async => openFile(context, file.fileType, file.path!) : null,
                           child: Card(
                             child: Padding(
                               padding: const EdgeInsets.all(10),
