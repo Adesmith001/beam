@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/model/beam_folder_selection.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
@@ -408,10 +410,19 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         _logger.fine('Could not confirm Beam transfer support', error);
       }
     }
+    if (state[sessionId] == null) return;
     if (beamSupported) {
       _beamSessionIds.add(sessionId);
     } else {
       _beamSessionIds.remove(sessionId);
+    }
+    if (beamSupported && !validBeamTransferPaths(selectedFiles.map((entry) => entry.file.name))) {
+      _beamSessionIds.remove(sessionId);
+      state = state.updateSession(
+        sessionId: sessionId,
+        state: (session) => session?.copyWith(status: SessionStatus.finishedWithErrors, errorMessage: t.beam.folderSelectionFailed),
+      );
+      return;
     }
     final shouldHashFiles = createChecksums || beamSupported || resumeHasHashes;
     if (state[sessionId] == null) {

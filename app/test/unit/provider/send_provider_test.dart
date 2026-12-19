@@ -128,6 +128,86 @@ void main() {
     RustLib.initMock(api: _RustLibApi());
   });
 
+  test('conflicting Beam paths fail before a transfer request is sent', () async {
+    final client = _HttpClient(beamSupported: true);
+    final ref = RefenaContainer(
+      overrides: [
+        persistenceProvider.overrideWithValue(MockPersistenceService()),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    CrossFile file(String name) => CrossFile(
+      name: name,
+      fileType: FileType.text,
+      size: 1,
+      thumbnail: null,
+      asset: null,
+      path: null,
+      bytes: const [97],
+      lastModified: null,
+      lastAccessed: null,
+    );
+
+    await ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: [file('Folder/file.txt'), file('folder/FILE.txt')],
+          background: true,
+        );
+    expect(client.prepareCalls, 0);
+    expect(ref.read(sendProvider).values.single.status, SessionStatus.finishedWithErrors);
+    expect(ref.read(sendProvider).values.single.errorMessage, contains('conflicting names'));
+  });
+
+  test('standard LocalSend peers still receive selections with duplicate names', () async {
+    final client = _HttpClient();
+    final ref = RefenaContainer(
+      overrides: [
+        persistenceProvider.overrideWithValue(MockPersistenceService()),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {IsolateDiscoveryReportOutboundAction: null},
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    const file = CrossFile(
+      name: 'duplicate.txt',
+      fileType: FileType.text,
+      size: 1,
+      thumbnail: null,
+      asset: null,
+      path: null,
+      bytes: [97],
+      lastModified: null,
+      lastAccessed: null,
+    );
+    final send = ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: [file, file],
+          background: true,
+        );
+    await client.prepareUploadCalled.future;
+    expect(client.payload!.files, hasLength(2));
+    final sessionId = ref.read(sendProvider).keys.single;
+    ref.notifier(sendProvider).cancelSession(sessionId);
+    client.prepareUploadResponse.complete(
+      const PrepareUploadResult(
+        statusCode: 200,
+        response: PrepareUploadResponseDto(sessionId: 'remote', files: {}),
+      ),
+    );
+    await send;
+  });
+
   test('Should cancel the remote session when the prepare-upload response arrives after a local cancel', () async {
     final client = _HttpClient();
     final ref = RefenaContainer(
