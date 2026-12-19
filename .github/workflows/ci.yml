@@ -211,6 +211,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v6
+      - name: Check Windows installer staging
+        run: ./support/scripts/test_windows_installer_script.ps1
       - name: Set up Flutter
         uses: flutter-actions/setup-flutter@v4
         with:
