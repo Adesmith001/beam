@@ -149,6 +149,31 @@ void main() {
     expect(emptyReported, isTrue);
   });
 
+  test('Android folder selection rejects invalid or conflicting paths atomically', () async {
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    const folder = 'content://com.android.externalstorage.documents/tree/primary%3ADocuments';
+    android.FileInfo item(String encoded, String name) => android.FileInfo(
+      name: name,
+      size: 1,
+      uri: '$folder/document/primary%3ADocuments%2F$encoded',
+      lastModified: null,
+    );
+    for (final files in [
+      [item('safe.txt', 'safe.txt'), item('CON.txt', 'CON.txt')],
+      [item('File.txt', 'File.txt'), item('file.txt', 'file.txt')],
+      [android.FileInfo(name: 'outside.txt', size: 1, uri: 'content://unrelated/document/1', lastModified: null)],
+    ]) {
+      await expectLater(
+        ref
+            .redux(selectedSendingFilesProvider)
+            .dispatchAsync(AddAndroidDirectoryAction(android.PickDirectoryResult(directoryUri: folder, files: files))),
+        throwsFormatException,
+      );
+      expect(ref.read(selectedSendingFilesProvider), isEmpty);
+    }
+  });
+
   test('a failed shared item does not discard other imported items', () async {
     final ref = RefenaContainer();
     addTearDown(ref.disposeContainer);

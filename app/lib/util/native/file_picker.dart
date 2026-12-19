@@ -196,6 +196,7 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
 Future<void> _pickFolder(BuildContext context, Ref ref) async {
   var skippedLinks = false;
   var skippedEmptyFolders = false;
+  var invalidFolder = false;
   if (checkPlatform([TargetPlatform.android])) {
     try {
       await Permission.storage.request();
@@ -235,6 +236,10 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
       }
     }
   } catch (e) {
+    if (e is FormatException) {
+      invalidFolder = true;
+      return;
+    }
     if (e is PlatformException && e.code == 'CANCELED') {
       // User canceled the file picker
       _logger.info('User canceled file picker');
@@ -247,9 +252,17 @@ Future<void> _pickFolder(BuildContext context, Ref ref) async {
   } finally {
     // ignore: use_build_context_synchronously
     Routerino.context.popUntilRoot(); // remove loading dialog
-    if ((skippedLinks || skippedEmptyFolders) && context.mounted) {
+    if ((skippedLinks || skippedEmptyFolders || invalidFolder) && context.mounted) {
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-        SnackBar(content: Text([if (skippedLinks) t.beam.folderLinksSkipped, if (skippedEmptyFolders) t.beam.emptyFoldersSkipped].join('\n'))),
+        SnackBar(
+          content: Text(
+            [
+              if (skippedLinks) t.beam.folderLinksSkipped,
+              if (skippedEmptyFolders) t.beam.emptyFoldersSkipped,
+              if (invalidFolder) t.beam.folderSelectionFailed,
+            ].join('\n'),
+          ),
+        ),
       );
     }
   }

@@ -2,6 +2,7 @@ import 'dart:convert' show jsonDecode, utf8;
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:localsend_app/model/beam_folder_selection.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/util/native/cache_helper.dart';
@@ -260,11 +261,19 @@ class AddDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNotifier, 
     final newFiles = <CrossFile>[];
     final selected = <(String, String)>{for (final file in state) ?_selectionIdentity(file)};
     final directoryName = p.basename(directoryPath);
+    if (!isTransferableFolderComponent(directoryName)) throw const FormatException('Invalid folder name');
+    final names = <String>{};
     final root = p.normalize(p.absolute(directoryPath));
     final directories = <String>{root};
     final nonEmpty = <String>{};
     final sendIgnore = SendIgnore();
     await for (final entity in Directory(directoryPath).list(recursive: true, followLinks: false)) {
+      if (entity is File || entity is Directory) {
+        final relative = p.relative(entity.path, from: directoryPath).replaceAll('\\', '/');
+        if (!relative.split('/').every(isTransferableFolderComponent) || !names.add(relative.toLowerCase())) {
+          throw const FormatException('Invalid or conflicting folder entry name');
+        }
+      }
       if (entity is File) {
         var parent = p.normalize(p.absolute(p.dirname(entity.path)));
         while (parent == root || p.isWithin(root, parent)) {
@@ -345,6 +354,8 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
       _logger.warning('Could not get folder name from $basePath');
       return state;
     }
+    if (!isTransferableFolderComponent(folderName)) throw const FormatException('Invalid folder name');
+    final names = <String, String>{};
 
     for (final file in result.files) {
       final relative = ContentUriHelper.guessRelativePathFromPickedFileContentUri(
@@ -354,9 +365,12 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
         uri: file.uri,
       );
       if (relative == null) {
-        _logger.warning('Could not get relative path from ${file.uri}');
-        continue;
+        throw const FormatException('Cannot determine a folder entry path');
       }
+      if (!relative.split('/').every(isTransferableFolderComponent)) throw const FormatException('Invalid folder entry name');
+      final previous = names[relative.toLowerCase()];
+      if (previous != null && previous != file.uri) throw const FormatException('Conflicting folder entry names');
+      names[relative.toLowerCase()] = file.uri;
       _logger.info('Add file $relative (${file.uri})');
 
       final crossFile = CrossFile(
@@ -377,6 +391,13 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
       }
     }
 
+    for (final name in names.keys) {
+      var separator = name.indexOf('/');
+      while (separator >= 0) {
+        if (names.containsKey(name.substring(0, separator))) throw const FormatException('File conflicts with a folder');
+        separator = name.indexOf('/', separator + 1);
+      }
+    }
     return List.unmodifiable([
       ...state,
       ...newFiles,
@@ -479,14 +500,18 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
         );
         filesAdded = true;
       } else if (directory.existsSync()) {
-        await dispatchAsync(
-          AddDirectoryAction(
-            arg,
-            onSkippedLink: (path) => onShareError?.call(FileSystemException('Symbolic link skipped', path), StackTrace.current),
-            onEmptyFolder: (_) => onEmptyFolder?.call(),
-          ),
-        );
-        filesAdded = true;
+        try {
+          await dispatchAsync(
+            AddDirectoryAction(
+              arg,
+              onSkippedLink: (path) => onShareError?.call(FileSystemException('Symbolic link skipped', path), StackTrace.current),
+              onEmptyFolder: (_) => onEmptyFolder?.call(),
+            ),
+          );
+          filesAdded = true;
+        } on FormatException catch (error, stackTrace) {
+          onShareError?.call(error, stackTrace);
+        }
       } else {
         onShareError?.call(FileSystemException('File or folder is unavailable', arg), StackTrace.current);
       }

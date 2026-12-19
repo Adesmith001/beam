@@ -108,16 +108,21 @@ class _HomePageState extends State<HomePage> with Refena {
       onDragDone: (event) async {
         var skippedLinks = false;
         var skippedEmptyFolders = false;
+        var invalidFolder = false;
         // the drop may contain a mix of files and directories
         final droppedDirectories = event.files.where((file) => Directory(file.path).existsSync()).toList();
         final droppedFiles = event.files.where((file) => !Directory(file.path).existsSync()).toList();
 
         for (final directory in droppedDirectories) {
-          await ref
-              .redux(selectedSendingFilesProvider)
-              .dispatchAsync(
-                AddDirectoryAction(directory.path, onSkippedLink: (_) => skippedLinks = true, onEmptyFolder: (_) => skippedEmptyFolders = true),
-              );
+          try {
+            await ref
+                .redux(selectedSendingFilesProvider)
+                .dispatchAsync(
+                  AddDirectoryAction(directory.path, onSkippedLink: (_) => skippedLinks = true, onEmptyFolder: (_) => skippedEmptyFolders = true),
+                );
+          } on FormatException {
+            invalidFolder = true;
+          }
         }
 
         if (droppedFiles.isNotEmpty) {
@@ -131,9 +136,17 @@ class _HomePageState extends State<HomePage> with Refena {
               );
         }
         vm.changeTab(HomeTab.send);
-        if ((skippedLinks || skippedEmptyFolders) && context.mounted) {
+        if ((skippedLinks || skippedEmptyFolders || invalidFolder) && context.mounted) {
           ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-            SnackBar(content: Text([if (skippedLinks) t.beam.folderLinksSkipped, if (skippedEmptyFolders) t.beam.emptyFoldersSkipped].join('\n'))),
+            SnackBar(
+              content: Text(
+                [
+                  if (skippedLinks) t.beam.folderLinksSkipped,
+                  if (skippedEmptyFolders) t.beam.emptyFoldersSkipped,
+                  if (invalidFolder) t.beam.folderSelectionFailed,
+                ].join('\n'),
+              ),
+            ),
           );
         }
       },
