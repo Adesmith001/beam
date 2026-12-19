@@ -1,14 +1,11 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:localsend_app/gen/strings.g.dart';
-import 'package:localsend_app/model/cross_file.dart';
-import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/message_preview.dart';
 import 'package:localsend_app/util/native/open_file.dart';
+import 'package:localsend_app/util/native/selected_file_availability.dart';
 import 'package:localsend_app/util/ui/nav_bar_padding.dart';
 import 'package:localsend_app/widget/dialogs/message_input_dialog.dart';
 import 'package:localsend_app/widget/file_thumbnail.dart';
@@ -17,24 +14,6 @@ import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
-import 'package:wechat_assets_picker/wechat_assets_picker.dart';
-
-Future<bool> _selectedFileAvailable(CrossFile file) async {
-  final path = file.path;
-  final assetId = file.asset?.id ?? SendRecoveryStore.assetIdFromPath(path);
-  try {
-    if (assetId != null) return await AssetEntity.fromId(assetId) != null;
-    if (path == null) return true;
-    if (path.startsWith('content://')) {
-      // Opening a descriptor checks the grant without reading file bytes in Beam.
-      await const MethodChannel('org.localsend.localsend_app/localsend').invokeMethod<int>('beamContentSize', {'uri': path});
-      return true;
-    }
-    return await File(path).exists();
-  } catch (_) {
-    return false;
-  }
-}
 
 class SelectedFilesPage extends StatelessWidget {
   const SelectedFilesPage();
@@ -93,7 +72,7 @@ class SelectedFilesPage extends StatelessWidget {
                   final messageBytes = file.fileType == FileType.text ? file.bytes : null;
 
                   return FutureBuilder<bool>(
-                    future: _selectedFileAvailable(file),
+                    future: selectedFileAvailable(file),
                     builder: (context, snapshot) {
                       final unavailable = snapshot.data == false;
                       return Padding(
