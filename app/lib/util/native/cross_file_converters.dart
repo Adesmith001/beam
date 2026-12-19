@@ -66,6 +66,7 @@ class CrossFileConverters {
   }
 
   static Future<CrossFile> convertFileInfo(android_channel.FileInfo file) async {
+    if (!file.isAvailable || file.name.trim().isEmpty) throw StateError('The selected Android file is unavailable');
     final size = file.size < 0 ? await resolveAndroidContentSize(Uri.parse(file.uri)) : file.size;
     return CrossFile(
       name: file.name,

@@ -201,6 +201,13 @@ class FileInfoMapper extends ClassMapperBase<FileInfo> {
     _$relativePath,
     opt: true,
   );
+  static bool _$isAvailable(FileInfo v) => v.isAvailable;
+  static const Field<FileInfo, bool> _f$isAvailable = Field(
+    'isAvailable',
+    _$isAvailable,
+    opt: true,
+    def: true,
+  );
 
   @override
   final MappableFields<FileInfo> fields = const {
@@ -209,6 +216,7 @@ class FileInfoMapper extends ClassMapperBase<FileInfo> {
     #uri: _f$uri,
     #lastModified: _f$lastModified,
     #relativePath: _f$relativePath,
+    #isAvailable: _f$isAvailable,
   };
 
   static FileInfo _instantiate(DecodingData data) {
@@ -218,6 +226,7 @@ class FileInfoMapper extends ClassMapperBase<FileInfo> {
       uri: data.dec(_f$uri),
       lastModified: data.dec(_f$lastModified),
       relativePath: data.dec(_f$relativePath),
+      isAvailable: data.dec(_f$isAvailable),
     );
   }
 
@@ -278,7 +287,7 @@ extension FileInfoValueCopy<$R, $Out> on ObjectCopyWith<$R, FileInfo, $Out> {
 
 abstract class FileInfoCopyWith<$R, $In extends FileInfo, $Out>
     implements ClassCopyWith<$R, $In, $Out> {
-  $R call({String? name, int? size, String? uri, String? lastModified, String? relativePath});
+  $R call({String? name, int? size, String? uri, String? lastModified, String? relativePath, bool? isAvailable});
   FileInfoCopyWith<$R2, $In, $Out2> $chain<$R2, $Out2>(Then<$Out2, $R2> t);
 }
 
@@ -297,6 +306,7 @@ class _FileInfoCopyWithImpl<$R, $Out>
     String? uri,
     Object? lastModified = $none,
     Object? relativePath = $none,
+    bool? isAvailable,
   }) => $apply(
     FieldCopyWithData({
       if (name != null) #name: name,
@@ -304,6 +314,7 @@ class _FileInfoCopyWithImpl<$R, $Out>
       if (uri != null) #uri: uri,
       if (lastModified != $none) #lastModified: lastModified,
       if (relativePath != $none) #relativePath: relativePath,
+      if (isAvailable != null) #isAvailable: isAvailable,
     }),
   );
   @override
@@ -313,6 +324,7 @@ class _FileInfoCopyWithImpl<$R, $Out>
     uri: data.get(#uri, or: $value.uri),
     lastModified: data.get(#lastModified, or: $value.lastModified),
     relativePath: data.get(#relativePath, or: $value.relativePath),
+    isAvailable: data.get(#isAvailable, or: $value.isAvailable),
   );
 
   @override

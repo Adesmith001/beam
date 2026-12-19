@@ -494,17 +494,20 @@ class MainActivity : FlutterActivity() {
                 runPickerQuery("FILE_READ_FAILED", "Failed to read the selected files") {
                     val resultList = mutableListOf<FileInfo>()
                     for (uri in uriList) {
-                        contentResolver.takePersistableUriPermission(uri, takeFlags)
-                        val documentFile = FastDocumentFile.fromDocumentUri(this, uri, throwOnError = true)
-                            ?: throw IllegalStateException("Selected file is unavailable")
-                        resultList.add(
+                        val file = try {
+                            contentResolver.takePersistableUriPermission(uri, takeFlags)
+                            val documentFile = FastDocumentFile.fromDocumentUri(this, uri, throwOnError = true)
+                                ?: throw IllegalStateException("Selected file is unavailable")
                             FileInfo(
                                 name = documentFile.name,
                                 size = documentFile.knownSize ?: -1L,
                                 uri = uri.toString(),
                                 lastModified = documentFile.lastModified?.toRfc3339(),
                             )
-                        )
+                        } catch (e: Exception) {
+                            FileInfo(name = "", size = -1L, uri = uri.toString(), lastModified = null, isAvailable = false)
+                        }
+                        resultList.add(file)
                     }
                     resultList.map { it.toMap() }
                 }
@@ -620,6 +623,7 @@ data class FileInfo(
     val uri: String,
     val lastModified: String?,
     val relativePath: String? = null,
+    val isAvailable: Boolean = true,
 ) {
     fun toMap(): Map<String, Any?> {
         return mapOf(
@@ -628,6 +632,7 @@ data class FileInfo(
             "uri" to uri,
             "lastModified" to lastModified,
             "relativePath" to relativePath,
+            "isAvailable" to isAvailable,
         )
     }
 }

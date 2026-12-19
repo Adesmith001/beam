@@ -357,6 +357,7 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
     String? nativeRoot;
 
     for (final file in result.files) {
+      if (!file.isAvailable) throw const FormatException('A folder entry is unavailable');
       final nativePath = file.relativePath;
       if (nativePath == null && !isTransferableFolderComponent(folderName)) throw const FormatException('Invalid folder name');
       final relative =

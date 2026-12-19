@@ -8,6 +8,7 @@ import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android;
+import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:localsend_isolates/rust/api/model.dart' show FileMetadata;
 import 'package:localsend_isolates/rust/frb_generated.dart';
@@ -248,6 +249,29 @@ void main() {
       throwsA(isA<PlatformException>()),
     );
     expect(ref.read(selectedSendingFilesProvider), isEmpty);
+  });
+
+  test('Android multi-file selection retains readable items when one provider item fails', () async {
+    const channel = MethodChannel('org.localsend.localsend_app/localsend');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'pickFiles');
+      return [
+        {'name': 'good.txt', 'size': 2, 'uri': 'content://provider/good', 'lastModified': null, 'isAvailable': true},
+        {'name': '', 'size': -1, 'uri': 'content://provider/missing', 'lastModified': null, 'isAvailable': false},
+      ];
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    final files = (await android.pickFilesAndroid())!;
+    final failures = await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsyncTakeResult(
+          AddFilesBestEffortAction(files: files, converter: CrossFileConverters.convertFileInfo, onError: (_, _) {}),
+        );
+    expect(failures, 1);
+    expect(ref.read(selectedSendingFilesProvider).single.name, 'good.txt');
   });
 
   test('Android folder selection rejects unsafe provider paths without changing the basket', () async {

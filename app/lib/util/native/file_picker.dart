@@ -144,6 +144,7 @@ class PickFileAction extends AsyncGlobalAction {
 }
 
 Future<void> _pickFiles(BuildContext context, Ref ref) async {
+  var skippedFiles = 0;
   if (checkPlatform([TargetPlatform.android])) {
     // On android, the files are copied to the cache which takes some time.
     // ignore: unawaited_futures
@@ -157,23 +158,25 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
     if (defaultTargetPlatform == TargetPlatform.android) {
       final result = await android_channel.pickFilesAndroid();
       if (result != null) {
-        await ref
+        skippedFiles = await ref
             .redux(selectedSendingFilesProvider)
-            .dispatchAsync(
-              AddFilesAction(
+            .dispatchAsyncTakeResult(
+              AddFilesBestEffortAction(
                 files: result,
                 converter: CrossFileConverters.convertFileInfo,
+                onError: (error, stackTrace) => _logger.warning('Could not add a selected file', error, stackTrace),
               ),
             );
       }
     } else {
       final result = await openFiles();
-      await ref
+      skippedFiles = await ref
           .redux(selectedSendingFilesProvider)
-          .dispatchAsync(
-            AddFilesAction(
+          .dispatchAsyncTakeResult(
+            AddFilesBestEffortAction(
               files: result,
               converter: CrossFileConverters.convertXFile,
+              onError: (error, stackTrace) => _logger.warning('Could not add a selected file', error, stackTrace),
             ),
           );
     }
@@ -190,6 +193,9 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
   } finally {
     // ignore: use_build_context_synchronously
     Routerino.context.popUntilRoot(); // remove loading dialog
+    if (skippedFiles > 0 && context.mounted) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.fileUnavailable)));
+    }
   }
 }
 

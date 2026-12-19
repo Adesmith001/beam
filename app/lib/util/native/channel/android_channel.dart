@@ -113,6 +113,7 @@ class FileInfo with FileInfoMappable {
 
   /// Folder-relative path supplied by Android when enumerating a directory.
   final String? relativePath;
+  final bool isAvailable;
 
   FileInfo({
     required this.name,
@@ -120,5 +121,6 @@ class FileInfo with FileInfoMappable {
     required this.uri,
     required this.lastModified,
     this.relativePath,
+    this.isAvailable = true,
   });
 }
