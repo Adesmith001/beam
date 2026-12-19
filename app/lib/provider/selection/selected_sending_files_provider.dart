@@ -6,7 +6,6 @@ import 'package:localsend_app/model/beam_folder_selection.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/util/native/android_content_size.dart';
-import 'package:localsend_app/util/native/cache_helper.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
 import 'package:localsend_app/util/native/cross_file_converters.dart';
 import 'package:localsend_app/util/send_ignore.dart';
@@ -427,8 +426,8 @@ class AddAndroidDirectoryAction extends AsyncReduxAction<SelectedSendingFilesNot
   }
 }
 
-/// Removes a file at the given [index].
-class RemoveSelectedFileAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> with GlobalActions {
+/// Removes a file from the basket; active transfers may still need its bytes.
+class RemoveSelectedFileAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   final int index;
 
   RemoveSelectedFileAction(this.index);
@@ -436,13 +435,6 @@ class RemoveSelectedFileAction extends ReduxAction<SelectedSendingFilesNotifier,
   @override
   List<CrossFile> reduce() {
     return List<CrossFile>.unmodifiable([...state]..removeAt(index));
-  }
-
-  @override
-  void after() {
-    if (state.isEmpty) {
-      global.dispatchAsync(ClearCacheAction()); // ignore: discarded_futures
-    }
   }
 }
 
@@ -545,15 +537,10 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
   }
 }
 
-/// Removes all files from the list.
-class ClearSelectionAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> with GlobalActions {
+/// Clears the basket without deleting files that transfers may still reference.
+class ClearSelectionAction extends ReduxAction<SelectedSendingFilesNotifier, List<CrossFile>> {
   @override
   List<CrossFile> reduce() {
     return const [];
-  }
-
-  @override
-  void after() {
-    global.dispatchAsync(ClearCacheAction()); // ignore: discarded_futures
   }
 }

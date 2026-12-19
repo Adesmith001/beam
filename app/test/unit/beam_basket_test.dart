@@ -126,6 +126,33 @@ void main() {
     expect(await File(item.path!).readAsBytes(), [1, 2, 3]);
   });
 
+  test('removing a selection does not delete a file that another transfer may still use', () async {
+    final root = await Directory.systemTemp.createTemp('beam-selected-cache-');
+    addTearDown(() => root.delete(recursive: true));
+    final cached = await File(p.join(root.path, 'cached.txt')).writeAsString('transfer data');
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    final selected = CrossFile(
+      name: 'cached.txt',
+      fileType: FileType.text,
+      size: 13,
+      thumbnail: null,
+      asset: null,
+      path: cached.path,
+      bytes: null,
+      lastModified: null,
+      lastAccessed: null,
+    );
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: [selected], converter: Future.value));
+    ref.redux(selectedSendingFilesProvider).dispatch(RemoveSelectedFileAction(0));
+    expect(ref.read(selectedSendingFilesProvider), isEmpty);
+    expect(await cached.readAsString(), 'transfer data');
+    await ref.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: [selected], converter: Future.value));
+    ref.redux(selectedSendingFilesProvider).dispatch(ClearSelectionAction());
+    expect(ref.read(selectedSendingFilesProvider), isEmpty);
+    expect(await cached.readAsString(), 'transfer data');
+  });
+
   test('an Android folder selection keeps relative paths and ignores repeated documents', () async {
     final ref = RefenaContainer();
     addTearDown(ref.disposeContainer);

@@ -34,7 +34,6 @@ import 'package:localsend_app/provider/window_dimensions_provider.dart';
 import 'package:localsend_app/util/changelog.dart';
 import 'package:localsend_app/util/i18n.dart';
 import 'package:localsend_app/util/native/autostart_helper.dart';
-import 'package:localsend_app/util/native/cache_helper.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart';
 import 'package:localsend_app/util/native/context_menu_helper.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
@@ -303,8 +302,6 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
     }
   }
 
-  bool hasInitialShare = false;
-
   if (checkPlatformCanReceiveShareIntent()) {
     final shareHandler = ShareHandlerPlatform.instance;
 
@@ -317,13 +314,11 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
       try {
         final initialSharedPayload = await shareHandler.getInitialSharedMedia();
         if (initialSharedPayload != null) {
-          hasInitialShare = true;
           await ref.global.dispatchAsync(_HandleShareIntentAction(payload: initialSharedPayload, onError: reportShareError));
           await shareHandler.resetInitialSharedMedia();
         }
       } catch (error, stackTrace) {
         // The pending payload may still be needed on a later launch.
-        hasInitialShare = true;
         reportShareError(error, stackTrace);
       }
     }
@@ -342,15 +337,6 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
       // guaranteed to be attached natively before MainActivity replays held-back intents.
       await flushPendingShareIntentsAndroid();
     }
-  }
-
-  if (appStart &&
-      !hasInitialShare &&
-      ref.read(selectedSendingFilesProvider).isEmpty &&
-      (checkPlatformWithGallery() || checkPlatformCanReceiveShareIntent())) {
-    // Clear cache on every app start.
-    // If we received a share intent, then don't clear it, otherwise the shared file will be lost.
-    ref.global.dispatchAsync(ClearCacheAction()); // ignore: unawaited_futures
   }
 
   final version = (await ref.future(versionProvider)).version;
