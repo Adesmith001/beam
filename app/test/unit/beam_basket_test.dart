@@ -207,6 +207,20 @@ void main() {
     expect(ref.read(selectedSendingFilesProvider).map((file) => file.name), ['/one.txt', '/two.txt']);
   });
 
+  test('malformed share arguments report an error and preserve later text', () async {
+    final ref = RefenaContainer();
+    addTearDown(ref.disposeContainer);
+    final errors = <Object>[];
+    final added = await ref
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsyncTakeResult(
+          LoadSelectionFromArgsAction(['--share', '{invalid', '--text', 'hello'], onShareError: (error, _) => errors.add(error)),
+        );
+    expect(added, isTrue);
+    expect(errors, hasLength(1));
+    expect(ref.read(selectedSendingFilesProvider).single.bytes, 'hello'.codeUnits);
+  });
+
   test('folder selections retain nested paths and do not add the same files twice', () async {
     final root = await Directory.systemTemp.createTemp('beam-folder-test-');
     addTearDown(() async => root.delete(recursive: true));

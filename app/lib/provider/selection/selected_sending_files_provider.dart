@@ -409,8 +409,14 @@ class LoadSelectionFromArgsAction extends AsyncReduxActionWithResult<SelectedSen
       if (nextShare) {
         nextShare = false;
         final previousCount = state.length;
-        final json = jsonDecode(arg);
-        final SharedMedia payload = SharedMedia.decode(json);
+        final SharedMedia payload;
+        try {
+          payload = SharedMedia.decode(jsonDecode(arg));
+        } catch (error, stackTrace) {
+          _logger.warning('Could not decode shared content', error, stackTrace);
+          onShareError?.call(error, stackTrace);
+          continue;
+        }
         final message = payload.content;
         if (message != null && message.trim().isNotEmpty) {
           dispatch(AddMessageAction(message: message));
