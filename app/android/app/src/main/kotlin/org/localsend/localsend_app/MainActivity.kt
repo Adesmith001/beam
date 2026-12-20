@@ -134,8 +134,12 @@ class MainActivity : FlutterActivity() {
                 "scanFile" -> handleScanFile(call, result)
 
                 "openContentUri" -> {
-                    openUri(context, call.argument<String>("uri")!!)
-                    result.success(null)
+                    try {
+                        openUri(context, requireNotNull(call.argument<String>("uri")))
+                        result.success(null)
+                    } catch (error: Exception) {
+                        result.error("OPEN_CONTENT_FAILED", "Could not open the selected item", null)
+                    }
                 }
 
                 "openGallery" -> {
