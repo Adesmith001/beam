@@ -492,6 +492,20 @@ void main() {
     expect(restored.files.values.single.file.hash, 'original-sha256');
     expect(restored.files.values.single.token, isNull);
 
+    await store.save({session.sessionId: session.copyWith(status: SessionStatus.paused)});
+    final paused = store.restore().values.single;
+    expect(paused.status, SessionStatus.paused);
+    expect(canResumeSend(paused), isTrue);
+    expect(paused.errorMessage, isNull);
+
+    await store.save({session.sessionId: session.copyWith(status: SessionStatus.finishedWithErrors, errorMessage: 'Source unavailable')});
+    final failed = store.restore().values.single;
+    expect(failed.status, SessionStatus.finishedWithErrors);
+    expect(failed.errorMessage, 'Source unavailable');
+    expect(canResumeSend(failed), isTrue);
+    await store.save({session.sessionId: session.copyWith(status: SessionStatus.finishedWithErrors, errorMessage: 'x' * 1500)});
+    expect(store.restore().values.single.errorMessage, 'x' * 1000);
+
     for (final status in [SessionStatus.canceledBySender, SessionStatus.canceledByReceiver, SessionStatus.finished, SessionStatus.declined]) {
       await store.save({session.sessionId: session.copyWith(status: status)});
       expect(store.restore(), isEmpty, reason: '$status is terminal');
