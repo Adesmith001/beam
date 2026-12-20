@@ -142,14 +142,14 @@ class SendRecoveryStore {
           sessionId: sessionId,
           remoteSessionId: null,
           background: true,
-          status: SessionStatus.finishedWithErrors,
+          status: status == SessionStatus.paused ? SessionStatus.paused : SessionStatus.finishedWithErrors,
           target: target,
           files: files,
           hashedFileCount: files.length,
           startTime: record['startTime'] as int?,
           endTime: record['endTime'] as int?,
           sendingTasks: [],
-          errorMessage: null,
+          errorMessage: status == SessionStatus.finishedWithErrors && record['errorMessage'] is String ? record['errorMessage'] as String : null,
         );
       } catch (error) {
         _logger.warning('Could not restore a send session', error);
@@ -174,6 +174,8 @@ class SendRecoveryStore {
             'version': 1,
             'sessionId': session.sessionId,
             'status': session.status.name,
+            if (session.status == SessionStatus.finishedWithErrors && session.errorMessage != null)
+              'errorMessage': session.errorMessage!.length <= 1000 ? session.errorMessage : session.errorMessage!.substring(0, 1000),
             'startTime': session.startTime,
             'endTime': session.endTime,
             'target': {

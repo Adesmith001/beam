@@ -1,13 +1,17 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:localsend_app/model/beam_file_source.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/util/native/android_content_size.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart';
 import 'package:localsend_app/util/native/cross_file_converters.dart';
+import 'package:path/path.dart' as path;
 import 'package:uri_content/uri_content.dart';
 
 const _channel = MethodChannel('org.localsend.localsend_app/localsend');
 final _uriContent = UriContent();
+final _stagedName = RegExp(r'^beam-[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$');
 
 const BeamFileSource androidBeamDocuments = _AndroidBeamFileSource();
 
@@ -57,11 +61,63 @@ Future<Uint8List?> loadAndroidBeamThumbnail(BeamFileSource source, BeamFileEntry
 
 Future<void> openAndroidBeamMediaSettings() => _channel.invokeMethod<void>('openBeamMediaSettings');
 
-Future<List<CrossFile>> pickAndroidBeamVisualMedia() async {
+Future<({List<CrossFile> files, int failures})> pickAndroidBeamVisualMedia() async {
   final rows = await _channel.invokeListMethod<Map<Object?, Object?>>('pickBeamVisualMedia');
-  return [
-    for (final row in rows ?? const []) await _prepareSend(_decodeEntry(row)),
-  ];
+  final files = <CrossFile>[];
+  var failures = 0;
+  for (final row in rows ?? const []) {
+    String? stagedPath;
+    try {
+      stagedPath = row['stagedPath'] as String?;
+      if (row['error'] != null) throw StateError('Selected media is unavailable');
+      final entry = _decodeEntry(row);
+      if (stagedPath == null) {
+        files.add(await _prepareSend(entry));
+      } else {
+        final file = await _androidStagedFile(stagedPath);
+        if (file == null || await FileSystemEntity.type(file.path, followLinks: false) != FileSystemEntityType.file) {
+          throw StateError('Invalid staged media');
+        }
+        files.add(
+          await CrossFileConverters.convertFileInfo(
+            FileInfo(name: entry.name, size: await file.length(), uri: file.path, lastModified: entry.modified?.toIso8601String()),
+          ),
+        );
+      }
+    } catch (_) {
+      failures++;
+      if (stagedPath != null) await _discardAndroidStagedPath(stagedPath);
+    }
+  }
+  return (files: files, failures: failures);
+}
+
+Future<File?> _androidStagedFile(String filePath) async {
+  final root = path.normalize(path.absolute((await getAndroidBeamStagingRoot()).path));
+  final candidate = path.normalize(path.absolute(filePath));
+  if (!path.equals(path.dirname(candidate), root) || !_stagedName.hasMatch(path.basename(candidate))) return null;
+  return File(candidate);
+}
+
+Future<Directory> getAndroidBeamStagingRoot() async {
+  final root = await _channel.invokeMethod<String>('beamStagingRoot');
+  if (root == null || root.isEmpty) throw StateError('Android staging is unavailable');
+  return Directory(root);
+}
+
+Future<void> _discardAndroidStagedPath(String filePath) async {
+  try {
+    final file = await _androidStagedFile(filePath);
+    if (file != null && await FileSystemEntity.type(file.path, followLinks: false) == FileSystemEntityType.file) await file.delete();
+  } catch (_) {
+    // Keep other selected files usable if cleanup fails.
+  }
+}
+
+Future<void> discardAndroidPickerStagedFiles(Iterable<CrossFile> files) async {
+  for (final file in files) {
+    if (file.path != null && !file.path!.startsWith('content://')) await _discardAndroidStagedPath(file.path!);
+  }
 }
 
 class _AndroidBeamFileSource implements BeamFileSource {

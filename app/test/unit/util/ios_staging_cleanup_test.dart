@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/cross_file.dart';
-import 'package:localsend_app/util/native/ios_staging_cleanup.dart';
+import 'package:localsend_app/util/native/mobile_staging_cleanup.dart';
 import 'package:localsend_isolates/model/file_type.dart';
 import 'package:path/path.dart' as path;
 
@@ -32,8 +32,9 @@ void main() {
     final unrelated = await File(path.join(staging.path, 'notes.txt')).writeAsString('keep');
     await unrelated.setLastModified(now.subtract(const Duration(days: 8)));
 
-    final removed = await pruneUnusedIosStaging(
+    final removed = await pruneUnusedMobileStaging(
       support: support,
+      directoryName: 'beam-ios-staging',
       basketRecords: [
         CrossFile(
           name: 'basket.txt',
@@ -84,8 +85,9 @@ void main() {
       ),
     ]) {
       expect(
-        await pruneUnusedIosStaging(
+        await pruneUnusedMobileStaging(
           support: support,
+          directoryName: 'beam-ios-staging',
           basketRecords: records.basket,
           recoveryRecords: records.recovery,
           now: now,
@@ -101,13 +103,38 @@ void main() {
     final current = DateTime.now();
     final fresh = await staged('000000000001');
     await fresh.setLastModified(current.subtract(const Duration(days: 90)));
-    final removed = await pruneUnusedIosStaging(
+    final removed = await pruneUnusedMobileStaging(
       support: support,
+      directoryName: 'beam-ios-staging',
       basketRecords: const [],
       recoveryRecords: const [],
       now: current.add(const Duration(hours: 1)),
     );
     expect(removed, 0);
     expect(await fresh.exists(), isTrue);
+  });
+
+  test('Android temporary-grant copies use the same protected cleanup rules', () async {
+    final androidRoot = await Directory(path.join(support.path, 'beam-android-staging')).create();
+    final orphan = await File(path.join(androidRoot.path, 'beam-00000000-0000-0000-0000-000000000011')).writeAsString('orphan');
+    final kept = await File(path.join(androidRoot.path, 'beam-00000000-0000-0000-0000-000000000012')).writeAsString('keep');
+    final removed = await pruneUnusedMobileStaging(
+      support: support,
+      directoryName: 'beam-android-staging',
+      basketRecords: const [],
+      recoveryRecords: [
+        jsonEncode({
+          'version': 1,
+          'files': [
+            {'path': kept.path},
+          ],
+        }),
+      ],
+      now: now,
+      lastActivity: (_) async => now.subtract(const Duration(days: 8)),
+    );
+    expect(removed, 1);
+    expect(await orphan.exists(), isFalse);
+    expect(await kept.exists(), isTrue);
   });
 }

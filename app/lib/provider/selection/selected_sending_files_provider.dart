@@ -82,10 +82,8 @@ class SelectedSendingFilesNotifier extends ReduxNotifier<List<CrossFile>> {
     for (final saved in preferences?.getStringList(selectionBasketKey) ?? const <String>[]) {
       try {
         final file = CrossFileMapper.deserialize(saved);
-        final path = file.path;
-        if (path == null || path.startsWith('content://') || SendRecoveryStore.assetIdFromPath(path) != null || File(path).existsSync()) {
-          files.add(file);
-        }
+        // Keep missing files visible so users can remove or replace them.
+        files.add(file);
       } catch (error) {
         _logger.warning('Could not restore a sending basket item', error);
       }

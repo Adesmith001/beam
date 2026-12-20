@@ -1,6 +1,8 @@
 # Beam store builds
 
-The **Store builds** GitHub Actions workflow creates signed Android App Bundles and iOS IPAs on demand. Choose an unused, increasing build number and a store version when running it. The defaults are intended for the first 1.0 beta. Upload switches default to off.
+The **Store builds** GitHub Actions workflow creates signed Android App Bundles and iOS IPAs on demand. Choose an unused, increasing build number and a three-part numeric store version when running it. The defaults are intended for the first 1.0 beta. Upload switches default to off. Select either or both platforms; only the selected platforms require signing credentials. An upload requires its corresponding platform to be selected.
+
+Beam CI also builds an Android release bundle with a disposable key and an unsigned iOS release app to check release compilation without store credentials. These CI builds are not store releases. Use the Store builds workflow with the real signing credentials for internal testing.
 
 ## Account setup
 

@@ -462,7 +462,7 @@ class _Translations$aboutPage$en_IN extends Translations$aboutPage$en {
   @override
   List<String> get description => [
     'Beam is a free, open-source app that allows you to securely share files and messages with nearby devices over your local network without needing an internet connection.',
-    'Beam is available on Android, iOS, macOS, Windows and Linux. Get builds from the Beam project repository.',
+    'This app is available on Android, iOS, macOS, Windows and Linux. You can find all download options on the official homepage.',
   ];
   @override
   String get author => 'Author';
@@ -484,7 +484,7 @@ class _Translations$donationPage$en_IN extends Translations$donationPage$en {
   @override
   String get title => 'Donate';
   @override
-  String get info => 'Donations in this build support LocalSend, the open-source project Beam is built on.';
+  String get info => 'Beam is free, open-source and without any ads. If you like the app, you can support the development with a donation.';
   @override
   String donate({required Object amount}) => 'Donate ${amount}';
   @override

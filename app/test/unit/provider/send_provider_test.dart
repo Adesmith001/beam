@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
@@ -50,6 +51,10 @@ class _TestSettingsService extends SettingsService {
 
   @override
   SettingsState init() => _Settings();
+}
+
+class _SeededSendNotifier extends SendNotifier {
+  void seed(SendSessionState session) => state = {session.sessionId: session};
 }
 
 class _CancellationToken extends Fake implements RsCancellationToken {
@@ -126,6 +131,210 @@ class _HttpClientCollection extends Fake implements HttpClientCollection {
 void main() {
   setUpAll(() {
     RustLib.initMock(api: _RustLibApi());
+  });
+
+  test('a missing selected file fails before contacting the receiver', () async {
+    final root = await Directory.systemTemp.createTemp('beam-missing-send-');
+    addTearDown(() => root.delete(recursive: true));
+    final client = _HttpClient();
+    final ref = RefenaContainer(
+      overrides: [
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    final file = CrossFile(
+      name: 'missing.txt',
+      fileType: FileType.text,
+      size: 1,
+      thumbnail: null,
+      asset: null,
+      path: '${root.path}/missing.txt',
+      bytes: null,
+      lastModified: null,
+      lastAccessed: null,
+    );
+    await ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: [file],
+          background: true,
+        );
+    final session = ref.read(sendProvider).values.single;
+    expect(client.prepareCalls, 0);
+    expect(session.status, SessionStatus.finishedWithErrors);
+    expect(session.errorMessage, contains('missing.txt'));
+    expect(session.errorMessage, contains(t.beam.fileUnavailable));
+    expect(ref.read(queuedSendProvider), isEmpty);
+    ref.notifier(sendProvider).leaveWaitingScreen(session.sessionId);
+    final retained = ref.read(sendProvider)[session.sessionId];
+    expect(retained?.status, SessionStatus.finishedWithErrors);
+    expect(retained?.background, isTrue);
+    expect(canResumeSend(retained!), isTrue);
+  });
+
+  test('a file that changed size fails before contacting the receiver', () async {
+    final root = await Directory.systemTemp.createTemp('beam-changed-send-');
+    addTearDown(() => root.delete(recursive: true));
+    final source = await File('${root.path}/changed.txt').writeAsString('changed');
+    final client = _HttpClient();
+    final ref = RefenaContainer(
+      overrides: [
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    final file = CrossFile(
+      name: 'changed.txt',
+      fileType: FileType.text,
+      size: 1,
+      thumbnail: null,
+      asset: null,
+      path: source.path,
+      bytes: null,
+      lastModified: null,
+      lastAccessed: null,
+    );
+    await ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: [file],
+          background: true,
+        );
+    final session = ref.read(sendProvider).values.single;
+    expect(client.prepareCalls, 0);
+    expect(session.status, SessionStatus.finishedWithErrors);
+    expect(session.errorMessage, contains(t.beam.fileUnavailable));
+  });
+
+  test('leaving a failed accepted session releases the peer and keeps the failure outcome', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final client = _HttpClient();
+    final notifier = _SeededSendNotifier();
+    final ref = RefenaContainer(
+      overrides: [
+        sendProvider.overrideWithNotifier((_) => notifier),
+        sendRecoveryPreferencesProvider.overrideWithValue(preferences),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    ref.notifier(sendProvider);
+    notifier.seed(
+      SendSessionState(
+        sessionId: 'local',
+        remoteSessionId: 'remote',
+        background: false,
+        status: SessionStatus.finishedWithErrors,
+        target: _createDevice(fingerprint: 'target'),
+        files: {
+          'file': SendingFile(
+            file: const FileDto(id: 'file', fileName: 'note.txt', size: 1, fileType: FileType.text, hash: null, preview: null, metadata: null),
+            token: 'token',
+            thumbnail: null,
+            asset: null,
+            path: null,
+            bytes: const [97],
+            errorMessage: null,
+          ),
+        },
+        hashedFileCount: 1,
+        startTime: null,
+        endTime: null,
+        sendingTasks: const [],
+        errorMessage: 'Transfer failed',
+      ),
+    );
+    notifier.leaveWaitingScreen('local');
+    await Future<void>.delayed(Duration.zero);
+    expect(ref.read(sendProvider), isEmpty);
+    expect(ref.read(sendHistoryProvider).single.status, SessionStatus.finishedWithErrors);
+    expect(client.canceledSessions, ['remote']);
+  });
+
+  test('conflicting Beam paths fail before a transfer request is sent', () async {
+    final client = _HttpClient(beamSupported: true);
+    final ref = RefenaContainer(
+      overrides: [
+        persistenceProvider.overrideWithValue(MockPersistenceService()),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    CrossFile file(String name) => CrossFile(
+      name: name,
+      fileType: FileType.text,
+      size: 1,
+      thumbnail: null,
+      asset: null,
+      path: null,
+      bytes: const [97],
+      lastModified: null,
+      lastAccessed: null,
+    );
+
+    await ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: [file('Folder/file.txt'), file('folder/FILE.txt')],
+          background: true,
+        );
+    expect(client.prepareCalls, 0);
+    expect(ref.read(sendProvider).values.single.status, SessionStatus.finishedWithErrors);
+    expect(ref.read(sendProvider).values.single.errorMessage, contains('conflicting names'));
+  });
+
+  test('standard LocalSend peers still receive selections with duplicate names', () async {
+    final client = _HttpClient();
+    final ref = RefenaContainer(
+      overrides: [
+        persistenceProvider.overrideWithValue(MockPersistenceService()),
+        settingsProvider.overrideWithNotifier((ref) => _TestSettingsService(MockPersistenceService())),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+        deviceFullInfoProvider.overrideWithBuilder((_) => _createDevice(fingerprint: 'self')),
+        parentIsolateProvider.overrideWithReducer(
+          notifier: (_) => IsolateController(initialState: ParentIsolateState.initial(_SyncState())),
+          reducer: {IsolateDiscoveryReportOutboundAction: null},
+        ),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    const file = CrossFile(
+      name: 'duplicate.txt',
+      fileType: FileType.text,
+      size: 1,
+      thumbnail: null,
+      asset: null,
+      path: null,
+      bytes: [97],
+      lastModified: null,
+      lastAccessed: null,
+    );
+    final send = ref
+        .notifier(sendProvider)
+        .startSession(
+          target: _createDevice(fingerprint: 'target'),
+          files: [file, file],
+          background: true,
+        );
+    await client.prepareUploadCalled.future;
+    expect(client.payload!.files, hasLength(2));
+    final sessionId = ref.read(sendProvider).keys.single;
+    ref.notifier(sendProvider).cancelSession(sessionId);
+    client.prepareUploadResponse.complete(
+      const PrepareUploadResult(
+        statusCode: 200,
+        response: PrepareUploadResponseDto(sessionId: 'remote', files: {}),
+      ),
+    );
+    await send;
   });
 
   test('Should cancel the remote session when the prepare-upload response arrives after a local cancel', () async {
@@ -282,6 +491,20 @@ void main() {
     expect(restored.files.keys.single, 'stable-file');
     expect(restored.files.values.single.file.hash, 'original-sha256');
     expect(restored.files.values.single.token, isNull);
+
+    await store.save({session.sessionId: session.copyWith(status: SessionStatus.paused)});
+    final paused = store.restore().values.single;
+    expect(paused.status, SessionStatus.paused);
+    expect(canResumeSend(paused), isTrue);
+    expect(paused.errorMessage, isNull);
+
+    await store.save({session.sessionId: session.copyWith(status: SessionStatus.finishedWithErrors, errorMessage: 'Source unavailable')});
+    final failed = store.restore().values.single;
+    expect(failed.status, SessionStatus.finishedWithErrors);
+    expect(failed.errorMessage, 'Source unavailable');
+    expect(canResumeSend(failed), isTrue);
+    await store.save({session.sessionId: session.copyWith(status: SessionStatus.finishedWithErrors, errorMessage: 'x' * 1500)});
+    expect(store.restore().values.single.errorMessage, 'x' * 1000);
 
     for (final status in [SessionStatus.canceledBySender, SessionStatus.canceledByReceiver, SessionStatus.finished, SessionStatus.declined]) {
       await store.save({session.sessionId: session.copyWith(status: status)});
@@ -475,6 +698,10 @@ void main() {
           background: true,
         );
     expect(ref.read(sendHistoryProvider).single.status, SessionStatus.recipientBusy);
+    final sessionId = ref.read(sendProvider).keys.single;
+    ref.notifier(sendProvider).leaveWaitingScreen(sessionId);
+    expect(ref.read(sendProvider), isEmpty);
+    expect(ref.read(sendHistoryProvider).single.status, SessionStatus.recipientBusy);
     await Future<void>.delayed(Duration.zero);
     expect(SendHistoryStore(preferences).read().single.status, SessionStatus.recipientBusy);
   });
@@ -587,7 +814,7 @@ void main() {
     await ref.notifier(sendProvider).resumeSession(sessionId);
     expect(client.prepareCalls, 0);
     expect(ref.read(sendProvider)[sessionId]?.status, SessionStatus.finishedWithErrors);
-    expect(ref.read(sendProvider)[sessionId]?.errorMessage, contains('Could not read'));
+    expect(ref.read(sendProvider)[sessionId]?.errorMessage, contains(t.beam.fileUnavailable));
   });
 
   test('retry rejects changed source contents before contacting the receiver', () async {

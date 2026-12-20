@@ -16,6 +16,7 @@ import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
+import 'package:localsend_app/util/native/selected_file_availability.dart';
 import 'package:localsend_app/util/ui/snackbar.dart';
 import 'package:localsend_app/widget/dialogs/add_file_dialog.dart';
 import 'package:localsend_app/widget/dialogs/address_input_dialog.dart';
@@ -152,6 +153,10 @@ final sendTabVmProvider = ViewProvider((ref) {
         }
         try {
           files = await SendRecoveryStore.reopenSelectedAssets(files);
+          if (await firstUnavailableSelectedFile(files) != null) {
+            if (context.mounted) context.showSnackBar(t.beam.fileUnavailable);
+            return;
+          }
         } catch (_) {
           if (context.mounted) context.showSnackBar(t.beam.fileUnavailable);
           return;

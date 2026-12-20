@@ -106,6 +106,8 @@ jobs:
       - uses: actions/checkout@v6
       - name: Check AppImage build script
         run: bash support/scripts/test_linux_appimage_script.sh
+      - name: Check store build options
+        run: python3 support/scripts/test_validate_store_inputs.py
       - name: Extract version from pubspec.yaml
         id: pubspec_version
         run: |
@@ -326,6 +328,13 @@ jobs:
           name: beam-android-debug
           path: app/build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
+      - name: Build Android release bundle with disposable test signing
+        if: matrix.platform == 'android'
+        working-directory: app
+        run: |
+          keytool -genkeypair -keystore "$RUNNER_TEMP/beam-ci.jks" -storepass beam-ci-only -keypass beam-ci-only -alias beam-ci -dname 'CN=Beam CI only' -keyalg RSA -keysize 2048 -validity 1 -noprompt
+          printf 'storeFile=%s\nstorePassword=beam-ci-only\nkeyPassword=beam-ci-only\nkeyAlias=beam-ci\n' "$RUNNER_TEMP/beam-ci.jks" > android/key.properties
+          flutter build appbundle --release --build-name 1.0.0 --build-number 1
       - name: Build unsigned iOS debug app
         if: matrix.platform == 'ios'
         working-directory: app
@@ -339,6 +348,10 @@ jobs:
           name: beam-ios-debug-unsigned
           path: app/build/beam-ios-debug.zip
           if-no-files-found: error
+      - name: Build unsigned iOS release app
+        if: matrix.platform == 'ios'
+        working-directory: app
+        run: flutter build ios --release --no-codesign --build-name 1.0.0 --build-number 1
 
   merge-check:
     name: Beam CI

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android_channel;
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/widget/dialogs/cannot_open_file_dialog.dart';
@@ -18,7 +19,13 @@ Future<void> openFile(
   }
 
   if (filePath.startsWith('content://')) {
-    await android_channel.openContentUri(uri: filePath);
+    try {
+      await android_channel.openContentUri(uri: filePath);
+    } on PlatformException {
+      if (context.mounted) await CannotOpenFileDialog.open(context, filePath, onDeleteTap);
+    } on MissingPluginException {
+      if (context.mounted) await CannotOpenFileDialog.open(context, filePath, onDeleteTap);
+    }
     return;
   }
 

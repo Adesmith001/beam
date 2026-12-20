@@ -1,5 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/model/beam_folder_selection.dart';
 import 'package:localsend_app/model/cross_file.dart';
 import 'package:localsend_app/model/send_mode.dart';
 import 'package:localsend_app/model/state/send/send_session_state.dart';
@@ -16,6 +18,7 @@ import 'package:localsend_app/provider/network/send_recovery_store.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/message_preview.dart';
+import 'package:localsend_app/util/native/selected_file_availability.dart';
 import 'package:localsend_app/widget/dialogs/pin_dialog.dart';
 import 'package:localsend_isolates/isolate.dart';
 import 'package:localsend_isolates/model/device.dart';
@@ -397,6 +400,19 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
       );
     }
 
+    final unavailable = await firstUnavailableSelectedFile(selectedFiles.map((entry) => entry.file));
+    if (state[sessionId]?.status != SessionStatus.waiting) return;
+    if (unavailable != null) {
+      state = state.updateSession(
+        sessionId: sessionId,
+        state: (session) => session?.copyWith(
+          status: SessionStatus.finishedWithErrors,
+          errorMessage: '${unavailable.name}: ${t.beam.fileUnavailable}',
+        ),
+      );
+      return;
+    }
+
     // Calculate the checksums which are part of the request.
     // The files are read and hashed in Rust, one file after another.
     final hashes = <String, String>{};
@@ -408,10 +424,19 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
         _logger.fine('Could not confirm Beam transfer support', error);
       }
     }
+    if (state[sessionId] == null) return;
     if (beamSupported) {
       _beamSessionIds.add(sessionId);
     } else {
       _beamSessionIds.remove(sessionId);
+    }
+    if (beamSupported && !validBeamTransferPaths(selectedFiles.map((entry) => entry.file.name))) {
+      _beamSessionIds.remove(sessionId);
+      state = state.updateSession(
+        sessionId: sessionId,
+        state: (session) => session?.copyWith(status: SessionStatus.finishedWithErrors, errorMessage: t.beam.folderSelectionFailed),
+      );
+      return;
     }
     final shouldHashFiles = createChecksums || beamSupported || resumeHasHashes;
     if (state[sessionId] == null) {
@@ -1131,6 +1156,30 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
               taskId: task.taskId,
             ),
           );
+    }
+  }
+
+  /// Leaves the waiting screen while retaining failures that can be retried.
+  void leaveWaitingScreen(String sessionId) {
+    final session = state[sessionId];
+    if (session == null) return;
+    if (session.status == SessionStatus.finishedWithErrors && canResumeSend(session)) {
+      setBackground(sessionId, true);
+    } else if (const {
+      SessionStatus.finished,
+      SessionStatus.finishedWithErrors,
+      SessionStatus.declined,
+      SessionStatus.recipientBusy,
+      SessionStatus.tooManyAttempts,
+      SessionStatus.canceledBySender,
+      SessionStatus.canceledByReceiver,
+    }.contains(session.status)) {
+      if (session.status == SessionStatus.finishedWithErrors && session.remoteSessionId != null) {
+        unawaited(_notifyReceiverCancel(session.target, session.remoteSessionId!));
+      }
+      closeSession(sessionId);
+    } else {
+      cancelSession(sessionId);
     }
   }
 

@@ -20,6 +20,8 @@ import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.FileNotFoundException
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.UUID
 import java.util.concurrent.Executors
 
 private const val REQUEST_BEAM_FOLDER = 4104
@@ -67,6 +69,7 @@ internal class BeamAndroidFiles(private val activity: Activity) {
             "getBeamMediaAccess" -> reply(result) { result.success(accessFor(MediaKind.fromCall(call))) }
             "requestBeamMediaAccess" -> reply(result) { requestMediaAccess(MediaKind.fromCall(call), result) }
             "beamContentSize" -> query(result) { contentSize(contentUri(requireNotNull(call.argument("uri")))) }
+            "beamStagingRoot" -> reply(result) { result.success(stagingRoot().path) }
             "openBeamMediaSettings" -> reply(result) {
                 activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
                 result.success(null)
@@ -135,11 +138,17 @@ internal class BeamAndroidFiles(private val activity: Activity) {
                 val uris = if (clip == null) listOfNotNull(data.data) else List(clip.itemCount) { clip.getItemAt(it).uri }
                 uris.filterNotNull().distinct().map { uri ->
                     try {
-                        resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    } catch (_: SecurityException) {
-                        // The provider may offer a temporary read grant only.
+                        val persisted = try {
+                            resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                        val metadata = readPickedMedia(uri)
+                        if (persisted) metadata else metadata + ("stagedPath" to stageTemporaryContent(uri).path)
+                    } catch (_: Exception) {
+                        mapOf("error" to "unavailable")
                     }
-                    readPickedMedia(uri)
                 }
             }
         }
@@ -275,6 +284,22 @@ internal class BeamAndroidFiles(private val activity: Activity) {
         }
         throw FileNotFoundException("Selected media is unavailable")
     }
+
+    fun stageTemporaryContent(uri: Uri): File {
+        val root = stagingRoot()
+        if (!root.isDirectory && !root.mkdirs() && !root.isDirectory) throw FileNotFoundException("Cannot create staging directory")
+        val destination = File(root, "beam-${UUID.randomUUID()}")
+        try {
+            val input = resolver.openInputStream(uri) ?: throw FileNotFoundException("Selected media is unavailable")
+            input.use { source -> destination.outputStream().buffered().use { output -> source.copyTo(output) } }
+            return destination
+        } catch (error: Exception) {
+            destination.delete()
+            throw error
+        }
+    }
+
+    private fun stagingRoot(): File = File(requireNotNull(activity.noBackupFilesDir), "beam-android-staging")
 
     private fun contentUri(id: String): Uri = Uri.parse(id).also { require(it.scheme == ContentResolver.SCHEME_CONTENT) }
 

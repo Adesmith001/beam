@@ -1,9 +1,15 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/beam_file_source.dart';
+import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/native/android_beam_file_source.dart';
 import 'package:localsend_app/util/native/channel/android_channel.dart' as android;
 import 'package:localsend_app/util/native/cross_file_converters.dart';
+import 'package:path/path.dart' as path;
+import 'package:refena_flutter/refena_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -100,7 +106,63 @@ void main() {
       return null;
     });
 
-    expect(await pickAndroidBeamVisualMedia(), isEmpty);
+    final selection = await pickAndroidBeamVisualMedia();
+    expect(selection.files, isEmpty);
+    expect(selection.failures, 0);
+  });
+
+  test('photo picker keeps persistent URIs and durable temporary-grant copies', () async {
+    final support = await Directory.systemTemp.createTemp('beam-android-picker-');
+    addTearDown(() => support.delete(recursive: true));
+    final root = await Directory('${support.path}/beam-android-staging').create();
+    final staged = await File('${root.path}/beam-00000000-0000-0000-0000-000000000001').writeAsBytes([4, 5, 6, 7]);
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'beamStagingRoot') return root.path;
+      if (call.method == 'beamContentSize') return 3;
+      expect(call.method, 'pickBeamVisualMedia');
+      return [
+        {'id': 'content://provider/one', 'name': 'one.jpg', 'isDirectory': false, 'size': 3},
+        {'id': 'content://provider/two', 'name': 'two.jpg', 'isDirectory': false, 'stagedPath': staged.path},
+        {'error': 'unavailable'},
+      ];
+    });
+
+    final selection = await pickAndroidBeamVisualMedia();
+    expect(selection.files.map((file) => file.path), ['content://provider/one', path.normalize(staged.path)]);
+    expect(selection.files.map((file) => file.size), [3, 4]);
+    expect(selection.failures, 1);
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    RefenaContainer container() => RefenaContainer(
+      observers: [SelectionPersistenceObserver()],
+      overrides: [selectionPreferencesProvider.overrideWithValue(preferences)],
+    );
+    final first = container();
+    addTearDown(first.disposeContainer);
+    await first.redux(selectedSendingFilesProvider).dispatchAsync(AddFilesAction(files: selection.files, converter: Future.value));
+    await Future<void>.delayed(Duration.zero);
+    final restored = container();
+    addTearDown(restored.disposeContainer);
+    expect(restored.read(selectedSendingFilesProvider).map((file) => file.path), ['content://provider/one', path.normalize(staged.path)]);
+    await discardAndroidPickerStagedFiles(selection.files);
+    expect(await staged.exists(), isFalse);
+  });
+
+  test('photo picker refuses a staged path outside its private directory', () async {
+    final support = await Directory.systemTemp.createTemp('beam-android-picker-');
+    addTearDown(() => support.delete(recursive: true));
+    final root = await Directory('${support.path}/beam-android-staging').create();
+    final outside = await File('${support.path}/beam-00000000-0000-0000-0000-000000000001').writeAsString('keep');
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'beamStagingRoot') return root.path;
+      return [
+        {'id': 'content://provider/item', 'name': 'item.jpg', 'isDirectory': false, 'stagedPath': outside.path},
+      ];
+    });
+    final selection = await pickAndroidBeamVisualMedia();
+    expect(selection.files, isEmpty);
+    expect(selection.failures, 1);
+    expect(await outside.readAsString(), 'keep');
   });
 
   test('loads thumbnail bytes for an available MediaStore photo and video', () async {

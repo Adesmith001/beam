@@ -65,6 +65,14 @@ void main() {
     }
   });
 
+  test('Beam transfer paths reject duplicates, file-folder collisions and invalid components', () {
+    expect(validBeamTransferPaths(['Folder/one.txt', 'Folder/two.txt', 'other.txt']), isTrue);
+    expect(validBeamTransferPaths(['Photo.jpg', 'photo.jpg']), isFalse);
+    expect(validBeamTransferPaths(['Folder', 'folder/file.txt']), isFalse);
+    expect(validBeamTransferPaths(['Folder/../file.txt']), isFalse);
+    expect(validBeamTransferPaths(const []), isFalse);
+  });
+
   test('preparing a folder preserves the relative name and provider URI', () async {
     final source = _OpaqueSource();
     final folder = (await source.list()).single;

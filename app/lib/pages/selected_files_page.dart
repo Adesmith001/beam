@@ -5,6 +5,7 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
 import 'package:localsend_app/util/message_preview.dart';
 import 'package:localsend_app/util/native/open_file.dart';
+import 'package:localsend_app/util/native/selected_file_availability.dart';
 import 'package:localsend_app/util/ui/nav_bar_padding.dart';
 import 'package:localsend_app/widget/dialogs/message_input_dialog.dart';
 import 'package:localsend_app/widget/file_thumbnail.dart';
@@ -70,71 +71,78 @@ class SelectedFilesPage extends StatelessWidget {
                   // Only its start is decoded for the label, so large text stays cheap to lay out.
                   final messageBytes = file.fileType == FileType.text ? file.bytes : null;
 
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: InkWell(
-                      splashColor: Colors.transparent,
-                      splashFactory: NoSplash.splashFactory,
-                      highlightColor: Colors.transparent,
-                      hoverColor: Colors.transparent,
-                      onTap: file.path != null ? () async => openFile(context, file.fileType, file.path!) : null,
-                      child: Card(
-                        child: Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Row(
-                            children: [
-                              SmartFileThumbnail.fromCrossFile(file),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      messageBytes != null ? '"${createMessageLabel(messageBytes).replaceAll('\n', ' ')}"' : file.name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.fade,
-                                      softWrap: false,
+                  return FutureBuilder<bool>(
+                    future: selectedFileAvailable(file),
+                    builder: (context, snapshot) {
+                      final unavailable = snapshot.data == false;
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: InkWell(
+                          splashColor: Colors.transparent,
+                          splashFactory: NoSplash.splashFactory,
+                          highlightColor: Colors.transparent,
+                          hoverColor: Colors.transparent,
+                          onTap: file.path != null && snapshot.data == true ? () async => openFile(context, file.fileType, file.path!) : null,
+                          child: Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Row(
+                                children: [
+                                  SmartFileThumbnail.fromCrossFile(file),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          messageBytes != null ? '"${createMessageLabel(messageBytes).replaceAll('\n', ' ')}"' : file.name,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.fade,
+                                          softWrap: false,
+                                        ),
+                                        Text(file.size.asReadableFileSize, style: Theme.of(context).textTheme.bodySmall),
+                                        if (unavailable) Text(t.beam.fileUnavailable, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                                      ],
                                     ),
-                                    Text(file.size.asReadableFileSize, style: Theme.of(context).textTheme.bodySmall),
-                                  ],
-                                ),
-                              ),
-                              if (messageBytes != null)
-                                TextButton(
-                                  style: TextButton.styleFrom(
-                                    foregroundColor: Theme.of(context).colorScheme.onSurface,
-                                    iconSize: 24,
                                   ),
-                                  onPressed: () async {
-                                    final result = await showDialog<String>(
-                                      context: context,
-                                      builder: (_) => MessageInputDialog(initialText: utf8.decode(messageBytes, allowMalformed: true)),
-                                    );
-                                    if (result != null) {
-                                      ref.redux(selectedSendingFilesProvider).dispatch(UpdateMessageAction(message: result, index: index));
-                                    }
-                                  },
-                                  child: const Icon(Icons.edit),
-                                ),
-                              TextButton(
-                                style: TextButton.styleFrom(
-                                  foregroundColor: Theme.of(context).colorScheme.onSurface,
-                                  iconSize: 24,
-                                ),
-                                onPressed: () {
-                                  final currCount = ref.read(selectedSendingFilesProvider).length;
-                                  ref.redux(selectedSendingFilesProvider).dispatch(RemoveSelectedFileAction(index));
-                                  if (currCount == 1) {
-                                    context.popUntilRoot();
-                                  }
-                                },
-                                child: const Icon(Icons.delete),
+                                  if (messageBytes != null)
+                                    TextButton(
+                                      style: TextButton.styleFrom(
+                                        foregroundColor: Theme.of(context).colorScheme.onSurface,
+                                        iconSize: 24,
+                                      ),
+                                      onPressed: () async {
+                                        final result = await showDialog<String>(
+                                          context: context,
+                                          builder: (_) => MessageInputDialog(initialText: utf8.decode(messageBytes, allowMalformed: true)),
+                                        );
+                                        if (result != null) {
+                                          ref.redux(selectedSendingFilesProvider).dispatch(UpdateMessageAction(message: result, index: index));
+                                        }
+                                      },
+                                      child: const Icon(Icons.edit),
+                                    ),
+                                  TextButton(
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: Theme.of(context).colorScheme.onSurface,
+                                      iconSize: 24,
+                                    ),
+                                    onPressed: () {
+                                      final currCount = ref.read(selectedSendingFilesProvider).length;
+                                      ref.redux(selectedSendingFilesProvider).dispatch(RemoveSelectedFileAction(index));
+                                      if (currCount == 1) {
+                                        context.popUntilRoot();
+                                      }
+                                    },
+                                    child: const Icon(Icons.delete),
+                                  ),
+                                ],
                               ),
-                            ],
+                            ),
                           ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   );
                 },
               ),

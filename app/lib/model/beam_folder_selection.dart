@@ -15,6 +15,24 @@ bool isTransferableFolderComponent(String name) {
   return !_reservedName.hasMatch(name.split('.').first);
 }
 
+/// Checks common path conflicts before starting an enhanced Beam transfer.
+/// The receiver remains authoritative for platform and Unicode normalization.
+bool validBeamTransferPaths(Iterable<String> names) {
+  final paths = <String>{};
+  for (final name in names) {
+    if (!name.split('/').every(isTransferableFolderComponent) || !paths.add(name.toLowerCase())) return false;
+  }
+  if (paths.isEmpty) return false;
+  for (final name in paths) {
+    var separator = name.indexOf('/');
+    while (separator >= 0) {
+      if (paths.contains(name.substring(0, separator))) return false;
+      separator = name.indexOf('/', separator + 1);
+    }
+  }
+  return true;
+}
+
 /// Prepares a whole folder atomically, keeping its name and relative paths.
 Future<List<CrossFile>> prepareBeamFolder(BeamFileSource source, BeamFileEntry folder, {void Function(String path)? onEmptyFolder}) async {
   final pending = Queue<({BeamFileEntry entry, String parent})>()..add((entry: folder, parent: ''));

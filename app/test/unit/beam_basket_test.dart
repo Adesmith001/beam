@@ -42,6 +42,27 @@ void main() {
     expect(restored.read(selectedSendingFilesProvider).map((file) => file.bytes).toList(), ['Old'.codeUnits, 'Beam'.codeUnits]);
   });
 
+  test('the basket retains a missing file so the user can resolve it', () async {
+    final missing = CrossFile(
+      name: 'missing.txt',
+      fileType: FileType.text,
+      size: 4,
+      thumbnail: null,
+      asset: null,
+      path: p.join(Directory.systemTemp.path, 'beam-missing-file', 'missing.txt'),
+      bytes: null,
+      lastModified: null,
+      lastAccessed: null,
+    );
+    SharedPreferences.setMockInitialValues({
+      selectionBasketKey: [missing.serialize()],
+    });
+    final preferences = await SharedPreferences.getInstance();
+    final ref = RefenaContainer(overrides: [selectionPreferencesProvider.overrideWithValue(preferences)]);
+    addTearDown(ref.disposeContainer);
+    expect(ref.read(selectedSendingFilesProvider).single.name, 'missing.txt');
+  });
+
   test('the basket restores a photo by library ID instead of its temporary path', () async {
     SharedPreferences.setMockInitialValues({});
     final preferences = await SharedPreferences.getInstance();
@@ -323,6 +344,41 @@ void main() {
         );
     expect(failures, 1);
     expect(ref.read(selectedSendingFilesProvider).single.name, 'good.txt');
+  });
+
+  test('a staged Android document remains in the basket after restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final root = await Directory.systemTemp.createTemp('beam-android-document-');
+    addTearDown(() => root.delete(recursive: true));
+    final staged = await File(p.join(root.path, 'beam-staged')).writeAsString('document');
+    const channel = MethodChannel('org.localsend.localsend_app/localsend');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'pickFiles');
+      return [
+        {'name': 'document.txt', 'size': 8, 'uri': staged.path, 'lastModified': null, 'isAvailable': true},
+      ];
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    RefenaContainer createContainer() => RefenaContainer(
+      observers: [SelectionPersistenceObserver()],
+      overrides: [selectionPreferencesProvider.overrideWithValue(preferences)],
+    );
+    final first = createContainer();
+    addTearDown(first.disposeContainer);
+    await first
+        .redux(selectedSendingFilesProvider)
+        .dispatchAsync(
+          AddFilesAction(files: (await android.pickFilesAndroid())!, converter: CrossFileConverters.convertFileInfo),
+        );
+    await Future<void>.delayed(Duration.zero);
+    final restored = createContainer();
+    addTearDown(restored.disposeContainer);
+    final item = restored.read(selectedSendingFilesProvider).single;
+    expect(item.name, 'document.txt');
+    expect(item.size, 8);
+    expect(await File(item.path!).readAsString(), 'document');
   });
 
   test('Android folder selection rejects unsafe provider paths without changing the basket', () async {

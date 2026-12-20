@@ -145,14 +145,13 @@ class PickFileAction extends AsyncGlobalAction {
 
 Future<void> _pickFiles(BuildContext context, Ref ref) async {
   var skippedFiles = 0;
+  var failed = false;
+  NavigatorState? navigator;
+  DialogRoute<void>? loadingRoute;
   if (checkPlatform([TargetPlatform.android])) {
-    // On android, the files are copied to the cache which takes some time.
-    // ignore: unawaited_futures
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const LoadingDialog(),
-    );
+    navigator = Navigator.of(context, rootNavigator: true);
+    loadingRoute = DialogRoute<void>(context: context, barrierDismissible: false, builder: (_) => const LoadingDialog());
+    unawaited(navigator.push(loadingRoute));
   }
   try {
     if (defaultTargetPlatform == TargetPlatform.android) {
@@ -187,15 +186,16 @@ Future<void> _pickFiles(BuildContext context, Ref ref) async {
       return;
     }
 
-    // ignore: use_build_context_synchronously
-    await showDialog(context: context, builder: (_) => const NoPermissionDialog());
+    failed = true;
     _logger.warning('Failed to pick files', e);
   } finally {
-    // ignore: use_build_context_synchronously
-    Routerino.context.popUntilRoot(); // remove loading dialog
-    if (skippedFiles > 0 && context.mounted) {
-      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.fileUnavailable)));
-    }
+    if (loadingRoute?.isActive == true) navigator!.removeRoute(loadingRoute!);
+  }
+  if (!context.mounted) return;
+  if (failed) {
+    await showDialog(context: context, builder: (_) => const NoPermissionDialog());
+  } else if (skippedFiles > 0) {
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(t.beam.fileUnavailable)));
   }
 }
 

@@ -40,9 +40,6 @@ enum _EntryOption {
   }
 }
 
-const _optionsAll = _EntryOption.values;
-final _optionsWithoutOpen = [_EntryOption.info, _EntryOption.delete];
-
 class ReceiveHistoryPage extends StatelessWidget {
   final bool embedded;
 
@@ -234,7 +231,15 @@ class ReceiveHistoryPage extends StatelessWidget {
                             }
                           },
                           itemBuilder: (BuildContext context) {
-                            return (entry.path != null ? _optionsAll : _optionsWithoutOpen).map((e) {
+                            final filePath = entry.path;
+                            final options = [
+                              if (filePath != null) _EntryOption.open,
+                              if (filePath != null && !filePath.startsWith('content://') && !checkPlatform([TargetPlatform.iOS]))
+                                _EntryOption.showInFolder,
+                              _EntryOption.info,
+                              _EntryOption.delete,
+                            ];
+                            return options.map((e) {
                               return PopupMenuItem<_EntryOption>(
                                 value: e,
                                 child: Text(e.label),

@@ -134,8 +134,12 @@ class MainActivity : FlutterActivity() {
                 "scanFile" -> handleScanFile(call, result)
 
                 "openContentUri" -> {
-                    openUri(context, call.argument<String>("uri")!!)
-                    result.success(null)
+                    try {
+                        openUri(context, requireNotNull(call.argument<String>("uri")))
+                        result.success(null)
+                    } catch (error: Exception) {
+                        result.error("OPEN_CONTENT_FAILED", "Could not open the selected item", null)
+                    }
                 }
 
                 "openGallery" -> {
@@ -510,13 +514,19 @@ class MainActivity : FlutterActivity() {
                     val resultList = mutableListOf<FileInfo>()
                     for (uri in uriList) {
                         val file = try {
-                            contentResolver.takePersistableUriPermission(uri, takeFlags)
+                            val persisted = try {
+                                contentResolver.takePersistableUriPermission(uri, takeFlags)
+                                true
+                            } catch (_: Exception) {
+                                false
+                            }
                             val documentFile = FastDocumentFile.fromDocumentUri(this, uri, throwOnError = true)
                                 ?: throw IllegalStateException("Selected file is unavailable")
+                            val stagedFile = if (persisted) null else beamFiles.stageTemporaryContent(uri)
                             FileInfo(
                                 name = documentFile.name,
-                                size = documentFile.knownSize ?: -1L,
-                                uri = uri.toString(),
+                                size = stagedFile?.length() ?: documentFile.knownSize ?: -1L,
+                                uri = stagedFile?.path ?: uri.toString(),
                                 lastModified = documentFile.lastModified?.toRfc3339(),
                             )
                         } catch (e: Exception) {

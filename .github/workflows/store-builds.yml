@@ -10,6 +10,14 @@ on:
       build_number:
         description: Increasing store build number
         required: true
+      build_android:
+        description: Build a signed Android bundle
+        type: boolean
+        default: true
+      build_ios:
+        description: Build a signed iOS IPA
+        type: boolean
+        default: true
       upload_testflight:
         description: Upload the signed IPA to TestFlight
         type: boolean
@@ -26,7 +34,23 @@ env:
   FLUTTER_VERSION: '3.41.9'
 
 jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Validate store build options
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          BUILD_ANDROID: ${{ inputs.build_android }}
+          BUILD_IOS: ${{ inputs.build_ios }}
+          UPLOAD_ANDROID: ${{ inputs.upload_play_internal }}
+          UPLOAD_IOS: ${{ inputs.upload_testflight }}
+        run: python3 support/scripts/validate_store_inputs.py
+
   android:
+    needs: validate
+    if: ${{ inputs.build_android }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
@@ -83,6 +107,8 @@ jobs:
           fastlane supply --aab "$aab" --json_key "$RUNNER_TEMP/play.json" --package_name com.adesmith001.beam --track internal --skip_upload_metadata true --skip_upload_images true --skip_upload_screenshots true
 
   ios:
+    needs: validate
+    if: ${{ inputs.build_ios }}
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v6
