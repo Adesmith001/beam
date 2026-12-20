@@ -21,7 +21,7 @@ import '../mocks.mocks.dart';
 
 class _Settings extends Fake implements SettingsState {
   @override
-  bool get autoFinish => false;
+  bool get autoFinish => true;
 }
 
 class _SettingsService extends SettingsService {
@@ -57,6 +57,10 @@ class _Send extends SendNotifier {
 
   @override
   void closeSession(String sessionId) => closures++;
+
+  void markPaused() => state = {initial.sessionId: initial.copyWith(status: SessionStatus.paused)};
+  void markFailed() => state = {initial.sessionId: initial};
+  void markFinished() => state = {initial.sessionId: initial.copyWith(status: SessionStatus.finished)};
 }
 
 void main() {
@@ -133,11 +137,34 @@ void main() {
     expect(find.text('outgoing.txt'), findsOneWidget);
     expect(find.text('Outgoing failed'), findsOneWidget);
     expect(tester.takeException(), isNull);
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.text('Outgoing failed'), findsOneWidget);
+    expect(sendNotifier.closures, 0);
+    expect(serverNotifier.cancellations, 0);
+    sendNotifier.markPaused();
+    await tester.pump();
+    for (var i = 0; i < 4; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(find.text(t.beam.paused), findsOneWidget);
+    expect(sendNotifier.closures, 0);
+    sendNotifier.markFailed();
+    await tester.pump();
     await tester.tap(find.text(t.general.done));
     await tester.pump();
     expect(sendNotifier.closures, 1);
     expect(serverNotifier.closures, 0);
     expect(serverNotifier.cancellations, 0);
     expect(tester.takeException(), isNull);
+    sendNotifier.markFinished();
+    await tester.pump();
+    for (var i = 0; i < 3; i++) {
+      await tester.pump(const Duration(seconds: 1));
+    }
+    expect(sendNotifier.closures, 2);
+    expect(serverNotifier.closures, 0);
+    expect(serverNotifier.cancellations, 0);
   });
 }

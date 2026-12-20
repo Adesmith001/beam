@@ -100,9 +100,10 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
       if (ref.read(settingsProvider).autoFinish) {
         _finishTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-          // an empty iterable (session already removed) also counts as finished
-          final paused = ref.read(sendProvider)[widget.sessionId]?.status == SessionStatus.paused;
-          final finished = !paused && ref.read(fileTransferProvider).getStatuses(widget.sessionId).isFinishedOrSkipped;
+          final receive = _matchingReceive(ref.read(serverProvider)?.session);
+          final send = ref.read(sendProvider)[widget.sessionId];
+          final status = receive?.status ?? send?.status;
+          final finished = status == SessionStatus.finished && ref.read(fileTransferProvider).getStatuses(widget.sessionId).isFinishedOrSkipped;
           if (finished) {
             if (_finishCounter == 1) {
               timer.cancel();
@@ -112,6 +113,8 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                 _finishCounter--;
               });
             }
+          } else if (_finishCounter != 3) {
+            setState(() => _finishCounter = 3);
           }
         });
       }
@@ -549,7 +552,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
                                 label: Text(
                                   status == SessionStatus.sending
                                       ? t.general.cancel
-                                      : _finishTimer != null
+                                      : status == SessionStatus.finished && _finishTimer != null
                                       ? '${t.general.done} ($_finishCounter)'
                                       : t.general.done,
                                 ),
