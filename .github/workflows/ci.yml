@@ -348,6 +348,10 @@ jobs:
           name: beam-ios-debug-unsigned
           path: app/build/beam-ios-debug.zip
           if-no-files-found: error
+      - name: Build unsigned iOS release app
+        if: matrix.platform == 'ios'
+        working-directory: app
+        run: flutter build ios --release --no-codesign --build-name 1.0.0 --build-number 1
 
   merge-check:
     name: Beam CI
