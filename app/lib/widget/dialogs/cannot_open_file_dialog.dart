@@ -6,8 +6,9 @@ import 'package:routerino/routerino.dart';
 
 class CannotOpenFileDialog extends StatelessWidget {
   final String path;
+  final VoidCallback? onDeleteTap;
 
-  const CannotOpenFileDialog({required this.path, super.key});
+  const CannotOpenFileDialog({required this.path, this.onDeleteTap, super.key});
 
   static Future<void> open(BuildContext context, String path, void Function()? onDeleteTap) async {
     if (checkPlatformIsDesktop()) {
@@ -33,7 +34,7 @@ class CannotOpenFileDialog extends StatelessWidget {
         ),
       );
     } else {
-      await context.pushBottomSheet(() => CannotOpenFileDialog(path: path));
+      await context.pushBottomSheet(() => CannotOpenFileDialog(path: path, onDeleteTap: onDeleteTap));
     }
   }
 
@@ -42,11 +43,22 @@ class CannotOpenFileDialog extends StatelessWidget {
     return CustomBottomSheet(
       title: t.dialogs.cannotOpenFile.title,
       description: t.dialogs.cannotOpenFile.content(file: path),
-      child: Center(
-        child: ElevatedButton(
-          onPressed: () => context.popUntilRoot(),
-          child: Text(t.general.close),
-        ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (onDeleteTap != null)
+            TextButton(
+              onPressed: () {
+                onDeleteTap!();
+                Navigator.of(context).pop();
+              },
+              child: Text(t.receiveHistoryPage.entryActions.deleteFromHistory),
+            ),
+          ElevatedButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text(t.general.close),
+          ),
+        ],
       ),
     );
   }

@@ -16,21 +16,46 @@ void main() {
       throw PlatformException(code: 'OPEN_CONTENT_FAILED');
     });
     addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    var removed = 0;
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
           body: Builder(
             builder: (context) => TextButton(
-              onPressed: () => openFile(context, FileType.text, 'content://provider/document/1'),
-              child: const Text('Open document'),
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => Scaffold(
+                    body: Builder(
+                      builder: (context) => TextButton(
+                        onPressed: () => openFile(context, FileType.text, 'content://provider/document/1', onDeleteTap: () => removed++),
+                        child: const Text('Open document'),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              child: const Text('Open history'),
             ),
           ),
         ),
       ),
     );
+    await tester.tap(find.text('Open history'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Open document'));
     await tester.pumpAndSettle();
     expect(find.text(t.dialogs.cannotOpenFile.title), findsOneWidget);
+    await tester.tap(find.text(t.general.close));
+    await tester.pumpAndSettle();
+    expect(find.text('Open document'), findsOneWidget);
+    expect(removed, 0);
+    await tester.tap(find.text('Open document'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(t.receiveHistoryPage.entryActions.deleteFromHistory));
+    await tester.pumpAndSettle();
+    expect(removed, 1);
+    expect(find.text('Open document'), findsOneWidget);
+    expect(find.text(t.dialogs.cannotOpenFile.title), findsNothing);
     expect(tester.takeException(), isNull);
     debugDefaultTargetPlatformOverride = null;
   });
