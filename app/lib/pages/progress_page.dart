@@ -65,6 +65,8 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
   bool _advanced = false;
 
+  ReceiveSessionState? _matchingReceive(ReceiveSessionState? session) => session?.sessionId == widget.sessionId ? session : null;
+
   /// On Android the foreground service keeps the process and the connection alive,
   /// so there is no reason to also keep the screen on.
   bool get _useWakelock => checkPlatformIsNot([TargetPlatform.android]);
@@ -115,7 +117,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
       }
 
       setState(() {
-        final receiveSession = ref.read(serverProvider)?.session;
+        final receiveSession = _matchingReceive(ref.read(serverProvider)?.session);
         if (receiveSession != null) {
           _files = receiveSession.files.values.map((f) => f.file).toList();
         } else {
@@ -138,7 +140,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
   }
 
   void _exit({required bool closeSession}) async {
-    final receiveSession = ref.read(serverProvider.select((s) => s?.session));
+    final receiveSession = _matchingReceive(ref.read(serverProvider)?.session);
     final sendSession = ref.read(sendProvider)[widget.sessionId];
     final SessionStatus? status = receiveSession?.status ?? sendSession?.status;
     final keepSession =
@@ -146,7 +148,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
     final result = status == null || keepSession || await _askCancelConfirmation(status);
 
     if (result && mounted) {
-      if (ref.read(serverProvider)?.webUpload == true) {
+      if (receiveSession != null && ref.read(serverProvider)?.webUpload == true) {
         context.global.dispatch(NavigateAction.popUntil<WebSharePage>());
       } else {
         context.global.dispatch(NavigateAction.popUntilRoot());
@@ -160,7 +162,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
       false => true,
     };
     if (result) {
-      final receiveSession = ref.read(serverProvider)?.session;
+      final receiveSession = _matchingReceive(ref.read(serverProvider)?.session);
       final sendState = ref.read(sendProvider)[widget.sessionId];
 
       if (receiveSession != null) {
@@ -203,7 +205,7 @@ class _ProgressPageState extends State<ProgressPage> with Refena {
 
     // No select: comparing the selected session runs the dart_mappable deep equality
     // over the whole files map on every state change.
-    final receiveSession = ref.watch(serverProvider)?.session;
+    final receiveSession = _matchingReceive(ref.watch(serverProvider)?.session);
     final sendSession = ref.watch(sendProvider)[widget.sessionId];
 
     final SessionState? commonSessionState = receiveSession ?? sendSession;
