@@ -1159,6 +1159,30 @@ class SendNotifier extends Notifier<Map<String, SendSessionState>> {
     }
   }
 
+  /// Leaves the waiting screen while retaining failures that can be retried.
+  void leaveWaitingScreen(String sessionId) {
+    final session = state[sessionId];
+    if (session == null) return;
+    if (session.status == SessionStatus.finishedWithErrors && canResumeSend(session)) {
+      setBackground(sessionId, true);
+    } else if (const {
+      SessionStatus.finished,
+      SessionStatus.finishedWithErrors,
+      SessionStatus.declined,
+      SessionStatus.recipientBusy,
+      SessionStatus.tooManyAttempts,
+      SessionStatus.canceledBySender,
+      SessionStatus.canceledByReceiver,
+    }.contains(session.status)) {
+      if (session.status == SessionStatus.finishedWithErrors && session.remoteSessionId != null) {
+        unawaited(_notifyReceiverCancel(session.target, session.remoteSessionId!));
+      }
+      closeSession(sessionId);
+    } else {
+      cancelSession(sessionId);
+    }
+  }
+
   void _recordHistory(SendSessionState session, SessionStatus status) {
     final preferences = ref.read(sendRecoveryPreferencesProvider);
     if (preferences == null || session.files.isEmpty) return;

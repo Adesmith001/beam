@@ -53,6 +53,10 @@ class _TestSettingsService extends SettingsService {
   SettingsState init() => _Settings();
 }
 
+class _SeededSendNotifier extends SendNotifier {
+  void seed(SendSessionState session) => state = {session.sessionId: session};
+}
+
 class _CancellationToken extends Fake implements RsCancellationToken {
   @override
   void cancel() {}
@@ -164,6 +168,11 @@ void main() {
     expect(session.errorMessage, contains('missing.txt'));
     expect(session.errorMessage, contains(t.beam.fileUnavailable));
     expect(ref.read(queuedSendProvider), isEmpty);
+    ref.notifier(sendProvider).leaveWaitingScreen(session.sessionId);
+    final retained = ref.read(sendProvider)[session.sessionId];
+    expect(retained?.status, SessionStatus.finishedWithErrors);
+    expect(retained?.background, isTrue);
+    expect(canResumeSend(retained!), isTrue);
   });
 
   test('a file that changed size fails before contacting the receiver', () async {
@@ -200,6 +209,52 @@ void main() {
     expect(client.prepareCalls, 0);
     expect(session.status, SessionStatus.finishedWithErrors);
     expect(session.errorMessage, contains(t.beam.fileUnavailable));
+  });
+
+  test('leaving a failed accepted session releases the peer and keeps the failure outcome', () async {
+    SharedPreferences.setMockInitialValues({});
+    final preferences = await SharedPreferences.getInstance();
+    final client = _HttpClient();
+    final notifier = _SeededSendNotifier();
+    final ref = RefenaContainer(
+      overrides: [
+        sendProvider.overrideWithNotifier((_) => notifier),
+        sendRecoveryPreferencesProvider.overrideWithValue(preferences),
+        httpProvider.overrideWithBuilder((_) => _HttpClientCollection(client)),
+      ],
+    );
+    addTearDown(ref.disposeContainer);
+    ref.notifier(sendProvider);
+    notifier.seed(
+      SendSessionState(
+        sessionId: 'local',
+        remoteSessionId: 'remote',
+        background: false,
+        status: SessionStatus.finishedWithErrors,
+        target: _createDevice(fingerprint: 'target'),
+        files: {
+          'file': SendingFile(
+            file: const FileDto(id: 'file', fileName: 'note.txt', size: 1, fileType: FileType.text, hash: null, preview: null, metadata: null),
+            token: 'token',
+            thumbnail: null,
+            asset: null,
+            path: null,
+            bytes: const [97],
+            errorMessage: null,
+          ),
+        },
+        hashedFileCount: 1,
+        startTime: null,
+        endTime: null,
+        sendingTasks: const [],
+        errorMessage: 'Transfer failed',
+      ),
+    );
+    notifier.leaveWaitingScreen('local');
+    await Future<void>.delayed(Duration.zero);
+    expect(ref.read(sendProvider), isEmpty);
+    expect(ref.read(sendHistoryProvider).single.status, SessionStatus.finishedWithErrors);
+    expect(client.canceledSessions, ['remote']);
   });
 
   test('conflicting Beam paths fail before a transfer request is sent', () async {
@@ -628,6 +683,10 @@ void main() {
           ],
           background: true,
         );
+    expect(ref.read(sendHistoryProvider).single.status, SessionStatus.recipientBusy);
+    final sessionId = ref.read(sendProvider).keys.single;
+    ref.notifier(sendProvider).leaveWaitingScreen(sessionId);
+    expect(ref.read(sendProvider), isEmpty);
     expect(ref.read(sendHistoryProvider).single.status, SessionStatus.recipientBusy);
     await Future<void>.delayed(Duration.zero);
     expect(SendHistoryStore(preferences).read().single.status, SessionStatus.recipientBusy);

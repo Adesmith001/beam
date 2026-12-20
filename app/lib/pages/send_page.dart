@@ -72,7 +72,7 @@ class _SendPageState extends State<SendPage> with Refena {
       _myDevice = myDevice;
       _targetDevice = sendState.target;
     });
-    ref.notifier(sendProvider).cancelSession(widget.sessionId);
+    ref.notifier(sendProvider).leaveWaitingScreen(widget.sessionId);
   }
 
   @override
