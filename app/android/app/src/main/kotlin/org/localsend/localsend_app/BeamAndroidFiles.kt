@@ -29,6 +29,93 @@ private const val REQUEST_BEAM_VISUAL_MEDIA = 4105
 private const val REQUEST_BEAM_MEDIA_ACCESS = 4106
 private val fileQueries = Executors.newSingleThreadExecutor()
 
+/**
+ * Normalizes a SAF tree or tree-document URI to a document URI usable with
+ * `createDocument` and child queries without assuming path-shaped document IDs.
+ */
+internal fun toSafDocumentUri(uri: Uri): Uri {
+    val segments = uri.pathSegments
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT) return uri
+    return when {
+        segments.size >= 4 && segments[0] == "tree" && segments[2] == "document" ->
+            DocumentsContract.buildDocumentUriUsingTree(uri, segments[3])
+        segments.size == 2 && segments[0] == "tree" ->
+            DocumentsContract.buildDocumentUriUsingTree(uri, segments[1])
+        else -> uri
+    }
+}
+
+internal fun safDocumentIdOf(uri: Uri): String {
+    val segments = uri.pathSegments
+    return when {
+        segments.size >= 4 && segments[0] == "tree" && segments[2] == "document" -> segments[3]
+        segments.size == 2 && segments[0] == "document" -> segments[1]
+        segments.size >= 2 && segments[0] == "tree" -> segments[1]
+        else -> throw IllegalArgumentException("Not a document URI")
+    }
+}
+
+internal fun safChildDocumentsUri(uri: Uri): Uri {
+    val segments = uri.pathSegments
+    return if (segments.size >= 2 && segments[0] == "tree") {
+        DocumentsContract.buildChildDocumentsUriUsingTree(uri, segments.getOrNull(3) ?: segments[1])
+    } else {
+        DocumentsContract.buildChildDocumentsUri(uri, safDocumentIdOf(uri))
+    }
+}
+
+/**
+ * Walks [relativeDirectory] from [parentUri] (tree or document URI), creating
+ * missing folders, and returns the target directory's document URI. Works on
+ * providers whose document IDs are not path-derived (e.g. cloud providers).
+ */
+internal fun resolveSafSubdirectory(contentResolver: ContentResolver, parentUri: Uri, relativeDirectory: String): Uri {
+    var current = toSafDocumentUri(parentUri)
+    val parts = relativeDirectory.split('/').filter { it.isNotEmpty() }
+    for (part in parts) {
+        require(part != "." && part != ".." && !part.contains('\\') && !part.contains('\u0000')) {
+            "Invalid directory name"
+        }
+        var match: String? = null
+        var caseInsensitiveMatch: String? = null
+        val columns = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        )
+        contentResolver.query(safChildDocumentsUri(current), columns, null, null, null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                if (cursor.getString(2) != DocumentsContract.Document.MIME_TYPE_DIR) continue
+                val name = cursor.getString(1) ?: continue
+                if (name == part) match = cursor.getString(0)
+                else if (name.equals(part, ignoreCase = true)) caseInsensitiveMatch = cursor.getString(0)
+            }
+        }
+        val docId = match ?: caseInsensitiveMatch
+        current = if (docId != null) {
+            val segments = current.pathSegments
+            if (segments.size >= 2 && segments[0] == "tree") {
+                DocumentsContract.buildDocumentUriUsingTree(current, docId)
+            } else {
+                Uri.Builder()
+                    .scheme(ContentResolver.SCHEME_CONTENT)
+                    .authority(current.authority)
+                    .appendPath("document")
+                    .appendPath(docId)
+                    .build()
+            }
+        } else {
+            DocumentsContract.createDocument(
+                contentResolver,
+                current,
+                DocumentsContract.Document.MIME_TYPE_DIR,
+                part,
+            ) ?: throw FileNotFoundException("Could not create folder '$part'")
+        }
+    }
+    return current
+}
+
 internal class BeamAndroidFiles(private val activity: Activity) {
     private val resolver get() = activity.contentResolver
     private var pendingPicker: MethodChannel.Result? = null
@@ -39,7 +126,9 @@ internal class BeamAndroidFiles(private val activity: Activity) {
             "pickBeamFolder" -> launchPicker(result) {
                 activity.startActivityForResult(
                     Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).addFlags(
-                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                            Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
                     ),
                     REQUEST_BEAM_FOLDER,
                 )
@@ -131,7 +220,17 @@ internal class BeamAndroidFiles(private val activity: Activity) {
             if (requestCode == REQUEST_BEAM_FOLDER) {
                 val tree = requireNotNull(data.data)
                 require(DocumentsContract.isTreeUri(tree))
-                resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                try {
+                    resolver.takePersistableUriPermission(
+                        tree,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                    )
+                } catch (_: Exception) {
+                    // Some providers only grant read access.
+                    runCatching {
+                        resolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                }
                 tree.toString()
             } else {
                 val clip = data.clipData
@@ -173,7 +272,7 @@ internal class BeamAndroidFiles(private val activity: Activity) {
         }
 
         val uri = contentUri(directoryId)
-        require(DocumentsContract.isTreeUri(uri))
+        require(DocumentsContract.isTreeUri(uri) || uri.pathSegments.contains("document"))
         val directory = FastDocumentFile.fromTreeUri(activity, uri)
         val metadata = FastDocumentFile.fromDocumentUri(activity, directory.uri, throwOnError = true)
         if (metadata?.isDirectory != true) throw FileNotFoundException("The folder is unavailable")

@@ -39,11 +39,40 @@ private const val REQUEST_CODE_LOCAL_NETWORK = 4
 private const val PERMISSION_ACCESS_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
 private const val API_LEVEL_ANDROID_17 = 37
 private val pickerQueries = Executors.newSingleThreadExecutor()
+private val safWriters = Executors.newFixedThreadPool(2)
 
 class MainActivity : FlutterActivity() {
     private var pendingResult: MethodChannel.Result? = null
     private var pendingPermissionResult: MethodChannel.Result? = null
     private val beamFiles by lazy { BeamAndroidFiles(this) }
+    private var methodChannel: MethodChannel? = null
+    private val pendingBeamLinks = mutableListOf<String>()
+
+    override fun onCreate(savedInstanceState: android.os.Bundle?) {
+        // Strip beam:// links from the launch intent before plugins inspect it so share_handler
+        // does not also deliver them as chat text. Dart drains them via getPendingBeamLinks.
+        handleBeamLinkIntent(intent, notifyDart = false)
+        super.onCreate(savedInstanceState)
+    }
+
+    override fun onDestroy() {
+        methodChannel = null
+        super.onDestroy()
+    }
+
+    private fun handleBeamLinkIntent(intent: Intent?, notifyDart: Boolean): Boolean {
+        val uri = intent?.data ?: return false
+        if (intent.action != Intent.ACTION_VIEW || uri.scheme?.lowercase() != "beam") {
+            return false
+        }
+        val url = uri.toString()
+        intent.data = null
+        pendingBeamLinks.add(url)
+        if (notifyDart) {
+            methodChannel?.invokeMethod("onBeamLinks", listOf(url))
+        }
+        return true
+    }
     private var nearbyMulticastLock: WifiManager.MulticastLock? = null
 
     override fun onStart() {
@@ -70,6 +99,10 @@ class MainActivity : FlutterActivity() {
     private var shareIntentReady = false
 
     override fun onNewIntent(intent: Intent) {
+        if (handleBeamLinkIntent(intent, notifyDart = true)) {
+            setIntent(intent)
+            return
+        }
         if (!shareIntentReady && (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE)) {
             pendingShareIntents.add(intent)
             return
@@ -100,10 +133,12 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        MethodChannel(
+        val channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
             CHANNEL
-        ).setMethodCallHandler { call, result ->
+        )
+        methodChannel = channel
+        channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "pickDirectory" -> {
                     launchPicker(result) { openDirectoryPicker(onlyPath = false) }
@@ -117,11 +152,64 @@ class MainActivity : FlutterActivity() {
                     launchPicker(result) { openDirectoryPicker(onlyPath = true) }
                 }
 
-                "createDirectory" -> handleCreateDirectory(call, result)
+                "createDirectory" -> {
+                    val raw = call.argument<String>("documentUri")
+                    val name = call.argument<String>("directoryName")
+                    if (raw == null || name == null) {
+                        result.error("INVALID_ARGUMENT", "Missing documentUri or directoryName", null)
+                    } else {
+                        safWriters.execute {
+                            try {
+                                val folder = resolveSafSubdirectory(contentResolver, Uri.parse(raw), name)
+                                runOnUiThread { result.success(folder.toString()) }
+                            } catch (e: SecurityException) {
+                                runOnUiThread { result.error("PERMISSION_DENIED", e.message ?: "Permission denied", null) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("CREATE_FAILED", e.message ?: "Could not create directory", null) }
+                            }
+                        }
+                    }
+                }
+
+                "prepareSafParent" -> {
+                    val raw = call.argument<String>("parentUri")
+                    val relative = call.argument<String>("relativeDirectory") ?: ""
+                    if (raw == null) {
+                        result.error("INVALID_ARGUMENT", "Missing parentUri", null)
+                    } else {
+                        safWriters.execute {
+                            try {
+                                val folder = resolveSafSubdirectory(contentResolver, Uri.parse(raw), relative)
+                                runOnUiThread { result.success(folder.toString()) }
+                            } catch (e: SecurityException) {
+                                runOnUiThread { result.error("PERMISSION_DENIED", e.message ?: "Permission denied", null) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("PREPARE_FAILED", e.message ?: "Could not prepare destination folder", null) }
+                            }
+                        }
+                    }
+                }
 
                 "getFileDescriptor" -> handleGetFileDescriptor(call, result)
 
-                "createFile" -> handleCreateFile(call, result)
+                "createFile" -> {
+                    val parent = call.argument<String>("parentUri")
+                    val name = call.argument<String>("fileName")
+                    if (parent == null || name == null) {
+                        result.error("INVALID_ARGUMENT", "Missing parentUri or fileName", null)
+                    } else {
+                        safWriters.execute {
+                            try {
+                                val created = createFileInSaf(Uri.parse(parent), name)
+                                runOnUiThread { result.success(created) }
+                            } catch (e: SecurityException) {
+                                runOnUiThread { result.error("PERMISSION_DENIED", e.message ?: "Permission denied", null) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("CREATE_FAILED", e.message ?: "Failed to create file", null) }
+                            }
+                        }
+                    }
+                }
 
                 "deleteIncompleteReceive" -> {
                     val uri = call.argument<String>("uri")?.let(Uri::parse)
@@ -129,7 +217,23 @@ class MainActivity : FlutterActivity() {
                     result.success(deleted == true)
                 }
 
-                "openFileForWriting" -> handleOpenFileForWriting(call, result)
+                "openFileForWriting" -> {
+                    val uri = call.argument<String>("uri")
+                    if (uri == null) {
+                        result.error("INVALID_ARGUMENT", "Missing content URI", null)
+                    } else {
+                        safWriters.execute {
+                            try {
+                                val fd = openSafForWriting(Uri.parse(uri))
+                                runOnUiThread { result.success(fd) }
+                            } catch (e: SecurityException) {
+                                runOnUiThread { result.error("PERMISSION_DENIED", e.message ?: "Permission denied", null) }
+                            } catch (e: Exception) {
+                                runOnUiThread { result.error("OPEN_FAILED", e.message ?: "Failed to open content URI", null) }
+                            }
+                        }
+                    }
+                }
 
                 "scanFile" -> handleScanFile(call, result)
 
@@ -187,6 +291,11 @@ class MainActivity : FlutterActivity() {
                         pendingPermissionResult = result
                         requestPermissions(arrayOf(PERMISSION_ACCESS_LOCAL_NETWORK), REQUEST_CODE_LOCAL_NETWORK)
                     }
+                }
+
+                "getPendingBeamLinks" -> {
+                    result.success(pendingBeamLinks.toList())
+                    pendingBeamLinks.clear()
                 }
 
                 else -> if (!beamFiles.handle(call, result)) result.notImplemented()
@@ -275,115 +384,60 @@ class MainActivity : FlutterActivity() {
     /// Returns the URI of the created document (Android may rename the file on
     /// collisions) and an owned writable file descriptor. The descriptor must be
     /// closed by the native consumer it is passed to.
-    private fun handleCreateFile(call: MethodCall, result: MethodChannel.Result) {
-        val parentUriString = call.argument<String>("parentUri")
-        val fileName = call.argument<String>("fileName")
-        if (parentUriString == null || fileName == null) {
-            result.error("INVALID_ARGUMENT", "Missing parentUri or fileName", null)
-            return
+    private fun createFileInSaf(parentUri: Uri, fileName: String): Map<String, Any> {
+        if (fileName.isBlank() || fileName.contains('/') || fileName.contains('\\') || fileName == "." || fileName == "..") {
+            throw IllegalArgumentException("Invalid file name")
+        }
+        val parentDocumentUri = toSafDocumentUri(parentUri)
+
+        // Derive MIME from the extension so providers do not append an unexpected suffix.
+        val extension = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
+        val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
+            ?: "application/octet-stream"
+
+        val documentUri = DocumentsContract.createDocument(contentResolver, parentDocumentUri, mimeType, fileName)
+            ?: throw IllegalStateException("Could not create $fileName")
+
+        val parcelFileDescriptor = try {
+            contentResolver.openFileDescriptor(documentUri, "wt")
+        } catch (error: Exception) {
+            runCatching { DocumentsContract.deleteDocument(contentResolver, documentUri) }
+            throw error
+        } ?: run {
+            runCatching { DocumentsContract.deleteDocument(contentResolver, documentUri) }
+            throw IllegalStateException("The content provider did not return a file descriptor")
         }
 
-        try {
-            val parentUri = Uri.parse(parentUriString)
-
-            // A pure tree URI (content://…/tree/X) must be converted to its
-            // document form before it can be used as a parent document.
-            val segments = parentUri.pathSegments
-            val parentDocumentUri = if (segments.size == 2 && segments[0] == "tree") {
-                DocumentsContract.buildDocumentUriUsingTree(
-                    parentUri,
-                    DocumentsContract.getTreeDocumentId(parentUri)
-                )
-            } else {
-                parentUri
-            }
-
-            // Providers append an extension when the MIME type does not match the one Android maps the
-            // file's extension to (e.g. "test.conf" as text/plain becomes "test.conf.txt"), so derive it
-            // from the same map. application/octet-stream keeps the name as-is for unknown extensions.
-            val extension = fileName.substringAfterLast('.', "").lowercase(Locale.ROOT)
-            val mimeType = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension)
-                ?: "application/octet-stream"
-
-            val documentUri =
-                DocumentsContract.createDocument(contentResolver, parentDocumentUri, mimeType, fileName)
-            if (documentUri == null) {
-                result.error("CREATE_FAILED", "Could not create $fileName in $parentUriString", null)
-                return
-            }
-
-            // "wt" is write + truncate: the document is new, unless the provider
-            // handed out an existing one instead of creating a second document.
-            val parcelFileDescriptor = try {
-                contentResolver.openFileDescriptor(documentUri, "wt")
-            } catch (error: Exception) {
-                runCatching { DocumentsContract.deleteDocument(contentResolver, documentUri) }
-                throw error
-            }
-            if (parcelFileDescriptor == null) {
-                runCatching { DocumentsContract.deleteDocument(contentResolver, documentUri) }
-                result.error("OPEN_FAILED", "The content provider did not return a file descriptor", null)
-                return
-            }
-
-            parcelFileDescriptor.use {
-                result.success(
-                    mapOf(
-                        "uri" to documentUri.toString(),
-                        "fd" to it.detachFd(),
-                    )
-                )
-            }
-        } catch (e: SecurityException) {
-            result.error("PERMISSION_DENIED", e.message ?: "Permission denied for content URI", null)
-        } catch (e: Exception) {
-            result.error("CREATE_FAILED", e.message ?: "Failed to create file", null)
+        parcelFileDescriptor.use {
+            return mapOf("uri" to documentUri.toString(), "fd" to it.detachFd())
         }
     }
 
-    /// Opens an existing document created by [handleCreateFile] for writing,
-    /// discarding its current content.
+        /// discarding its current content.
     ///
     /// Used to write a file again after a failed attempt, so that it keeps its
     /// name instead of being created a second time under a numbered one.
     ///
     /// Returns an owned writable file descriptor. It stays open after this call
     /// and must be closed by the native consumer it is passed to.
-    private fun handleOpenFileForWriting(call: MethodCall, result: MethodChannel.Result) {
-        val uriString = call.argument<String>("uri")
-        if (uriString == null) {
-            result.error("INVALID_ARGUMENT", "Missing content URI", null)
-            return
-        }
-
-        val uri = Uri.parse(uriString)
-        if (uri.scheme != ContentResolver.SCHEME_CONTENT) {
-            result.error("INVALID_ARGUMENT", "Expected a content:// URI", null)
-            return
-        }
-
-        try {
-            // "wt" is write + truncate. A document provider may ignore the
-            // truncation, so the writer additionally shortens the file itself.
-            val parcelFileDescriptor = contentResolver.openFileDescriptor(uri, "wt")
-            if (parcelFileDescriptor == null) {
-                result.error("OPEN_FAILED", "The content provider did not return a file descriptor", null)
-                return
-            }
-
-            parcelFileDescriptor.use {
-                result.success(it.detachFd())
-            }
-        } catch (e: SecurityException) {
-            result.error("PERMISSION_DENIED", e.message ?: "Permission denied for content URI", null)
-        } catch (e: Exception) {
-            result.error("OPEN_FAILED", e.message ?: "Failed to open content URI", null)
+    private fun openSafForWriting(uri: Uri): Int {
+        require(uri.scheme == ContentResolver.SCHEME_CONTENT) { "Expected a content:// URI" }
+        // "wt" is write + truncate. A document provider may ignore the truncation,
+        // so the writer additionally shortens the file itself.
+        val parcelFileDescriptor = contentResolver.openFileDescriptor(uri, "wt")
+            ?: throw IllegalStateException("The content provider did not return a file descriptor")
+        parcelFileDescriptor.use {
+            return it.detachFd()
         }
     }
 
     private fun openDirectoryPicker(onlyPath: Boolean) {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE)
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        intent.addFlags(
+            Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION,
+        )
         startActivityForResult(
             intent,
             if (onlyPath) REQUEST_CODE_PICK_DIRECTORY_PATH else REQUEST_CODE_PICK_DIRECTORY
@@ -479,7 +533,12 @@ class MainActivity : FlutterActivity() {
                     data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 if (uri != null) {
                     runPickerQuery("DIRECTORY_READ_FAILED", "Failed to access the selected directory") {
-                        contentResolver.takePersistableUriPermission(uri, takeFlags)
+                        runCatching {
+                            contentResolver.takePersistableUriPermission(
+                                uri,
+                                if (takeFlags != 0) takeFlags else Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                            )
+                        }
                         uri.toString()
                     }
                 } else {
@@ -572,53 +631,6 @@ class MainActivity : FlutterActivity() {
     }
 
     @SuppressLint("WrongConstant")
-    private fun handleCreateDirectory(call: MethodCall, result: MethodChannel.Result) {
-        val documentUri = Uri.parse(call.argument<String>("documentUri")!!)
-        val directoryName = call.argument<String>("directoryName")!!
-
-        if (folderExists(documentUri, directoryName)) {
-            result.success(null)
-            return
-        }
-
-        DocumentsContract.createDocument(
-            context.contentResolver, documentUri, DocumentsContract.Document.MIME_TYPE_DIR,
-            directoryName
-        )
-
-        result.success(null)
-    }
-
-    private fun folderExists(documentUri: Uri, folderName: String): Boolean {
-        var cursor: Cursor? = null
-        try {
-            val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(documentUri, DocumentsContract.getDocumentId(documentUri))
-            cursor = contentResolver.query(
-                childrenUri,
-                arrayOf(
-                    DocumentsContract.Document.COLUMN_DISPLAY_NAME,
-                    DocumentsContract.Document.COLUMN_MIME_TYPE
-                ),
-                null,
-                null,
-                null,
-            )
-
-            if (cursor != null) {
-                while (cursor.moveToNext()) {
-                    val displayName = cursor.getString(0)
-                    val mimeType = cursor.getString(1)
-
-                    if (folderName == displayName && DocumentsContract.Document.MIME_TYPE_DIR == mimeType) {
-                        return true
-                    }
-                }
-            }
-        } finally {
-            cursor?.close()
-        }
-        return false
-    }
 
     private fun openGallery() {
         val intent = Intent()
