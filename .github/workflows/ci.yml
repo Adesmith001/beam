@@ -42,6 +42,7 @@ jobs:
         working-directory: app
         run: |
           dart format lib test > /dev/null || true
+          git checkout -- lib/gen || true
           if ! git diff --quiet -- lib test; then
             git diff --no-color -- lib test | head -n 80 | sed 's/^/::error::FORMAT /'
             exit 1
@@ -240,7 +241,7 @@ jobs:
         working-directory: app
         run: |
           flutter build linux --debug 2>&1 | tee "$RUNNER_TEMP/build.log" || {
-            issues=$(grep -E 'Error:|error:|Exception|FAILED' "$RUNNER_TEMP/build.log" | tail -n 60 || true)
+            issues=$(grep -iE 'error|exception|failed' "$RUNNER_TEMP/build.log" | tail -n 60 || true)
             if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/build.log"); fi
             printf '%s\n' "$issues" | sed 's/^/::error::/'
             exit 1
@@ -275,7 +276,7 @@ jobs:
         working-directory: app
         run: |
           xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Debug -derivedDataPath build/macos_ci CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" || {
-            issues=$(grep -E 'error:|fatal' "$RUNNER_TEMP/xcodebuild.log" | tail -n 60 || true)
+            issues=$(grep -iE 'error|exception|failed|fatal' "$RUNNER_TEMP/xcodebuild.log" | tail -n 60 || true)
             if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/xcodebuild.log"); fi
             printf '%s\n' "$issues" | sed 's/^/::error::/'
             exit 1
@@ -303,8 +304,8 @@ jobs:
         run: |
           flutter build windows --debug 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/build.log"
           if ($LASTEXITCODE -ne 0) {
-            $issues = @(Select-String -Path "$env:RUNNER_TEMP/build.log" -Pattern 'Error:|error:|Exception' | Select-Object -Last 60 | ForEach-Object { $_.Line })
-            if (-not $issues) { $issues = @(Get-Content "$env:RUNNER_TEMP/build.log" -Tail 40) }
+            $issues = @(Select-String -Path "$env:RUNNER_TEMP/build.log" -Pattern 'Error:|error:|Exception|failed' | Select-Object -Last 60 | ForEach-Object { $_.Line })
+            if (-not $issues) { $issues = @(Get-Content "$env:RUNNER_TEMP/build.log" -Tail 80) }
             $issues | ForEach-Object { "::error::$_" }
             exit $LASTEXITCODE
           }
@@ -370,7 +371,7 @@ jobs:
         working-directory: app
         run: |
           flutter build apk --debug --target-platform android-arm64 2>&1 | tee "$RUNNER_TEMP/build.log" || {
-            issues=$(grep -E 'Error:|error:|Exception|FAILED|What went wrong' "$RUNNER_TEMP/build.log" | tail -n 60 || true)
+            issues=$(grep -iE 'error|exception|failed|what went wrong' "$RUNNER_TEMP/build.log" | tail -n 60 || true)
             if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/build.log"); fi
             printf '%s\n' "$issues" | sed 's/^/::error::/'
             exit 1
@@ -395,7 +396,7 @@ jobs:
         working-directory: app
         run: |
           flutter build ios --debug --no-codesign 2>&1 | tee "$RUNNER_TEMP/build.log" || {
-            issues=$(grep -E 'Error:|error:|Exception|FAILED' "$RUNNER_TEMP/build.log" | tail -n 60 || true)
+            issues=$(grep -iE 'error|exception|failed' "$RUNNER_TEMP/build.log" | tail -n 60 || true)
             if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/build.log"); fi
             printf '%s\n' "$issues" | sed 's/^/::error::/'
             exit 1
