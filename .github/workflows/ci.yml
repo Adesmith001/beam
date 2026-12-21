@@ -45,6 +45,20 @@ jobs:
           git checkout -- lib/gen || true
           if ! git diff --quiet -- lib test; then
             git diff --no-color --stat -- lib test | sed 's/^/::error::FORMAT /'
+            git diff --no-color -- lib test --unified=0 | grep -E '^(@@|\+[^+]|-[^-])' | head -n 36 | \
+              awk '{ lines[NR]=$0 } END {
+                n=NR; g=int((n+8)/9); if (g>4) g=4
+                for (i=1; i<=g; i++) {
+                  s=(i-1)*9+1; e=s+8; if (e>n) e=n
+                  msg=""
+                  for (j=s; j<=e; j++) {
+                    line=lines[j]; gsub(/%/, "%25", line)
+                    msg=msg (j>s ? "%0A" : "") line
+                  }
+                  print "::error::FORMAT diff " i "/" g ": " msg
+                }
+                if (n>36) print "::error::FORMAT diff truncated at 36 of " n " changed lines"
+              }'
             mkdir -p "$RUNNER_TEMP/fmtout"
              git diff --name-only --relative -- lib test | while IFS= read -r f; do
               mkdir -p "$RUNNER_TEMP/fmtout/$(dirname "$f")"
@@ -331,16 +345,23 @@ jobs:
         shell: pwsh
         run: |
           choco install innosetup --yes --no-progress
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $payload = Join-Path $env:RUNNER_TEMP 'beam-payload'
           $result = Join-Path $env:RUNNER_TEMP 'beam-installer'
           New-Item -ItemType Directory -Path $payload, $result -Force | Out-Null
           Copy-Item -Path 'app/build/windows/x64/runner/Debug/*' -Destination $payload -Recurse
           Copy-Item -LiteralPath 'app/assets/packaging/logo.ico' -Destination $payload
           Copy-Item -Path 'support/build/windows/x64/*' -Destination $payload -Recurse
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error::choco install innosetup failed (exit $LASTEXITCODE)"; exit $LASTEXITCODE }
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
-          & $compiler "/DPayloadDir=$payload" "/DResultDir=$result" /DSkipSignTool 'support/scripts/compile_windows_exe-inno.iss'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $isccLog = Join-Path $env:RUNNER_TEMP 'iscc.log'
+          & $compiler "/DPayloadDir=$payload" "/DResultDir=$result" /DSkipSignTool 'support/scripts/compile_windows_exe-inno.iss' 2>&1 | Tee-Object -FilePath $isccLog
+          if ($LASTEXITCODE -ne 0) {
+            $issues = @(Select-String -Path $isccLog -Pattern 'error|fatal|expected' | Select-Object -First 12 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(160, $_.Line.Length)) })
+            if (-not $issues) { $issues = @(Get-Content $isccLog | Select-Object -Last 12 | ForEach-Object { $_.Substring(0, [Math]::Min(160, $_.Length)) }) }
+            $joined = ($issues | ForEach-Object { $_ -replace '%', '%25' }) -join '%0A'
+            Write-Output "::error::ISCC failed: $joined"
+            exit $LASTEXITCODE
+          }
           Copy-Item -LiteralPath (Join-Path $result 'beam.exe') -Destination 'app/build/beam-windows-debug-installer.exe'
       - name: Upload unsigned Windows debug installer
         uses: actions/upload-artifact@v6

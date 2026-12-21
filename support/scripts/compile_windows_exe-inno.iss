@@ -41,6 +41,7 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
+ChangesAssociations=yes
 ; Sign at compile time: the uninstaller is embedded during compilation, so signing the finished
 ; installer afterwards would leave it unsigned. CI defines the command via "iscc /SMySignTool=...";
 ; deliberately unsigned builds pass /DSkipSignTool.
@@ -99,7 +100,7 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 Root: HKA; Subkey: "Software\Classes\beam"; ValueType: string; ValueName: ""; ValueData: "URL:Beam Invitation Protocol"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\beam"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\beam\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\beam\shell\open\command"; ValueType: string; ValueName: ""; ValueData: '"{app}\{#MyAppExeName}" "%1"'; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\beam\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1""; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent
