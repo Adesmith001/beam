@@ -396,6 +396,43 @@ class Translations$beam$en {
 
   /// en: 'Could not add this selection. Check for unavailable files, conflicting names, or empty folders.'
   String get folderSelectionFailed => 'Could not add this selection. Check for unavailable files, conflicting names, or empty folders.';
+
+  /// en: 'Send history'
+  String get sendHistory => 'Send history';
+
+  /// en: 'Open Beam invitation?'
+  String get openLinkInvitationTitle => 'Open Beam invitation?';
+
+  /// en: 'An invitation link on this device wants to connect to {host} on the local network. Continue only if someone nearby shared this invitation with you.'
+  String openLinkInvitationPrompt({required Object host}) =>
+      'An invitation link on this device wants to connect to ${host} on the local network. Continue only if someone nearby shared this invitation with you.';
+
+  /// en: 'Re-select the files to send to {name} to start a new transfer.'
+  String retrySelectFiles({required Object name}) => 'Re-select the files to send to ${name} to start a new transfer.';
+
+  /// en: 'Only copies in Beam’s own file storage can be deleted here. Items marked with a lock (connected folders, media library, or other folders) stay untouched.'
+  String get duplicateDeleteHint =>
+      'Only copies in Beam’s own file storage can be deleted here. Items marked with a lock (connected folders, media library, or other folders) stay untouched.';
+
+  /// en: 'Permanently delete {count} copies ({size}) from Beam’s own file storage? This cannot be undone. Files on connected folders and in your media library are never deleted.'
+  String confirmDeleteCopies({required Object count, required Object size}) =>
+      'Permanently delete ${count} copies (${size}) from Beam’s own file storage? This cannot be undone. Files on connected folders and in your media library are never deleted.';
+
+  /// en: 'Delete selected ({count})'
+  String deleteSelectedCopies({required Object count}) => 'Delete selected (${count})';
+
+  /// en: 'Deleted {count} copies ({size})'
+  String duplicatesDeleted({required Object count, required Object size}) => 'Deleted ${count} copies (${size})';
+
+  /// en: 'Could not delete {count} items.'
+  String duplicatesDeleteFailed({required Object count}) => 'Could not delete ${count} items.';
+
+  /// en: 'Privacy in Beam'
+  String get privacyLocalTitle => 'Privacy in Beam';
+
+  /// en: 'Beam transfers files directly over your local network. ...'
+  String get privacyLocalBody =>
+      'Beam transfers files directly over your local network. Beam contains no advertising or analytics SDKs and does not upload your files to a cloud service.\n\nFiles and invitation tokens are never written into send history. One-time QR and link invitations expire after two minutes. Turn on encryption in Settings to require HTTPS for transfers.';
 }
 
 // Path: general
@@ -1527,6 +1564,13 @@ class Translations$settingsTab$network$en {
 
   /// en: 'Discovery Timeout'
   String get discoveryTimeout => 'Discovery Timeout';
+
+  /// en: 'Visible to nearby devices'
+  String get discoverable => 'Visible to nearby devices';
+
+  /// en: 'When off, Beam stops advertising itself on the local network. Other devices will not see this device unless you refresh or connect directly.'
+  String get discoverableHint =>
+      'When off, Beam stops advertising itself on the local network. Other devices will not see this device unless you refresh or connect directly.';
 
   /// en: 'Use system name'
   String get useSystemName => 'Use system name';

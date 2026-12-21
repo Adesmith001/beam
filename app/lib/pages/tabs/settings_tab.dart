@@ -17,8 +17,8 @@ import 'package:localsend_app/util/device_type_ext.dart';
 import 'package:localsend_app/util/i18n.dart';
 import 'package:localsend_app/util/native/device_info_helper.dart';
 import 'package:localsend_app/util/native/macos_channel.dart';
-import 'package:localsend_app/util/native/pick_directory_path.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/util/native/receive_destination.dart';
 import 'package:localsend_app/widget/beam_logo.dart';
 import 'package:localsend_app/widget/custom_dropdown_button.dart';
 import 'package:localsend_app/widget/dialogs/encryption_disabled_notice.dart';
@@ -225,7 +225,7 @@ class SettingsTab extends StatelessWidget {
                     }
                   },
                 ),
-                if (checkPlatformWithFileSystem())
+                if (checkPlatformWithFolderSelect())
                   _SettingsEntry(
                     label: t.settingsTab.receive.destination,
                     child: TextButton(
@@ -238,22 +238,34 @@ class SettingsTab extends StatelessWidget {
                         if (vm.settings.destination != null) {
                           await ref.notifier(settingsProvider).setDestination(null);
                           if (defaultTargetPlatform == TargetPlatform.macOS) {
-                            await removeExistingDestinationAccess();
+                            try {
+                              await removeExistingDestinationAccess();
+                            } catch (_) {
+                              // Access bookmark was already absent or invalid.
+                            }
                           }
                           return;
                         }
 
-                        final directory = await pickDirectoryPath();
-                        if (directory != null) {
-                          if (defaultTargetPlatform == TargetPlatform.macOS) {
-                            await persistDestinationFolderAccess(directory);
+                        try {
+                          final directory = await pickReceiveDestinationFolder();
+                          if (directory != null) {
+                            await ref.notifier(settingsProvider).setDestination(directory);
                           }
-                          await ref.notifier(settingsProvider).setDestination(directory);
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.beam.folderUnavailable)));
+                          }
                         }
                       },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: Text(vm.settings.destination ?? t.settingsTab.receive.downloads, style: Theme.of(context).textTheme.titleMedium),
+                        child: Text(
+                          describeReceiveDestination(vm.settings.destination, t.settingsTab.receive.downloads),
+                          style: Theme.of(context).textTheme.titleMedium,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
                     ),
                   ),
@@ -372,6 +384,12 @@ class SettingsTab extends StatelessWidget {
                       ],
                     ),
                   ),
+                ),
+                _BooleanEntry(
+                  label: t.settingsTab.network.discoverable,
+                  description: t.settingsTab.network.discoverableHint,
+                  value: vm.settings.discoverable,
+                  onChanged: (b) => ref.notifier(settingsProvider).setDiscoverable(b),
                 ),
                 _SettingsEntry(
                   label: t.settingsTab.network.alias,
@@ -549,7 +567,7 @@ class SettingsTab extends StatelessWidget {
                   },
                 ),
                 _ButtonEntry(
-                  label: 'Support LocalSend',
+                  label: 'Support Beam',
                   buttonLabel: t.settingsTab.other.donate,
                   onTap: () async {
                     await context.push(() => const DonationPage());
@@ -559,9 +577,15 @@ class SettingsTab extends StatelessWidget {
                   label: t.settingsTab.other.privacyPolicy,
                   buttonLabel: t.general.open,
                   onTap: () async {
-                    await launchUrl(
-                      Uri.parse('https://localsend.org/privacy'),
-                      mode: LaunchMode.externalApplication,
+                    await showDialog<void>(
+                      context: context,
+                      builder: (dialogContext) => AlertDialog(
+                        title: Text(t.beam.privacyLocalTitle),
+                        content: Text(t.beam.privacyLocalBody),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.of(dialogContext).pop(), child: Text(t.general.close)),
+                        ],
+                      ),
                     );
                   },
                 ),

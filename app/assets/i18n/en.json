@@ -104,7 +104,18 @@
     "selectMultiple": "Select multiple",
     "addSelected": "Add selected ({count})",
     "addFolder": "Add folder to selection",
-    "folderSelectionFailed": "Could not add this selection. Check for unavailable files, conflicting names, or empty folders."
+    "folderSelectionFailed": "Could not add this selection. Check for unavailable files, conflicting names, or empty folders.",
+    "sendHistory": "Send history",
+    "openLinkInvitationTitle": "Open Beam invitation?",
+    "openLinkInvitationPrompt": "An invitation link on this device wants to connect to {host} on the local network. Continue only if someone nearby shared this invitation with you.",
+    "retrySelectFiles": "Re-select the files to send to {name} to start a new transfer.",
+    "duplicateDeleteHint": "Only copies in Beam’s own file storage can be deleted here. Items marked with a lock (connected folders, media library, or other folders) stay untouched.",
+    "confirmDeleteCopies": "Permanently delete {count} copies ({size}) from Beam’s own file storage? This cannot be undone. Files on connected folders and in your media library are never deleted.",
+    "deleteSelectedCopies": "Delete selected ({count})",
+    "duplicatesDeleted": "Deleted {count} copies ({size})",
+    "duplicatesDeleteFailed": "Could not delete {count} items.",
+    "privacyLocalTitle": "Privacy in Beam",
+    "privacyLocalBody": "Beam transfers files directly over your local network. Beam contains no advertising or analytics SDKs and does not upload your files to a cloud service.\n\nFiles and invitation tokens are never written into send history. One-time QR and link invitations expire after two minutes. Turn on encryption in Settings to require HTTPS for transfers."
   },
   "general": {
     "accept": "Accept",
@@ -253,6 +264,8 @@
         "filtered": "Filtered"
       },
       "discoveryTimeout": "Discovery Timeout",
+    "discoverable": "Visible to nearby devices",
+    "discoverableHint": "When off, Beam stops advertising itself on the local network. Other devices will not see this device unless you refresh or connect directly.",
       "useSystemName": "Use system name",
       "generateRandomAlias": "Generate random alias",
       "portWarning": "You might not be detected by other devices because you are using a custom port. (default: {defaultPort})",

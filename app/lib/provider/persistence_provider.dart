@@ -70,6 +70,7 @@ const _alwaysOnTop = 'ls_always_on_top';
 const _showToken = 'ls_show_token';
 const _aliasKey = 'ls_alias';
 const _beamOnboardingComplete = 'beam_onboarding_complete';
+const _beamDiscoverable = 'beam_discoverable';
 const _themeKey = 'ls_theme'; // now called brightness
 const _colorKey = 'ls_color';
 const _customColorKey = 'ls_custom_color'; // RRGGBB hex, used by ColorMode.custom
@@ -417,6 +418,14 @@ class PersistenceService {
 
   Future<void> setVerifyChecksums(bool verifyChecksums) async {
     await _prefs.setBool(_verifyChecksums, verifyChecksums);
+  }
+
+  bool getDiscoverable() {
+    return _prefs.getBool(_beamDiscoverable) ?? true;
+  }
+
+  Future<void> setDiscoverable(bool discoverable) async {
+    await _prefs.setBool(_beamDiscoverable, discoverable);
   }
 
   String getMulticastGroup() {

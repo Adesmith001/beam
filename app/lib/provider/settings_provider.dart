@@ -24,7 +24,8 @@ final settingsProvider = NotifierProvider<SettingsService, SettingsState>(
     if (_listEq(syncState.networkWhitelist, next.networkWhitelist) &&
         _listEq(syncState.networkBlacklist, next.networkBlacklist) &&
         syncState.multicastGroup == next.multicastGroup &&
-        syncState.discoveryTimeout == next.discoveryTimeout) {
+        syncState.discoveryTimeout == next.discoveryTimeout &&
+        syncState.discoverable == next.discoverable) {
       return;
     }
 
@@ -36,6 +37,7 @@ final settingsProvider = NotifierProvider<SettingsService, SettingsState>(
             networkBlacklist: next.networkBlacklist,
             multicastGroup: next.multicastGroup,
             discoveryTimeout: next.discoveryTimeout,
+            discoverable: next.discoverable,
           ),
         );
   },
@@ -79,6 +81,7 @@ class SettingsService extends PureNotifier<SettingsState> {
     verifyChecksums: _persistence.getVerifyChecksums(),
     discoveryTimeout: _persistence.getDiscoveryTimeout(),
     advancedSettings: _persistence.getAdvancedSettingsEnabled(),
+    discoverable: _persistence.getDiscoverable(),
   );
 
   Future<void> setAlias(String alias) async {
@@ -113,6 +116,13 @@ class SettingsService extends PureNotifier<SettingsState> {
     await _persistence.setAdvancedSettingsEnabled(isEnabled);
     state = state.copyWith(
       advancedSettings: isEnabled,
+    );
+  }
+
+  Future<void> setDiscoverable(bool discoverable) async {
+    await _persistence.setDiscoverable(discoverable);
+    state = state.copyWith(
+      discoverable: discoverable,
     );
   }
 
