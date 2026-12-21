@@ -1,8 +1,8 @@
 display_name: Beam
 package_name: beam
 maintainer:
-  name: Tienisto
-  email: dev.tien.donam@gmail.com
+  name: Toluwani Somade
+  email: 119811289+Adesmith001@users.noreply.github.com
 co_authors:
   - name: TheGB0077
     email: gb.lima.dev@gmail.com
@@ -36,7 +36,7 @@ keywords:
   - LAN
   - Files
 
-generic_name: An open source cross-platform alternative to AirDrop
+generic_name: Cross-platform local file sharing
 
 categories:
   - GTK
@@ -49,3 +49,7 @@ startup_notify: true
 # desktop environment cannot map the running window back to this desktop entry.
 # https://github.com/localsend/localsend/pull/3355
 startup_wm_class: com.adesmith001.beam
+
+# Lets the desktop environment offer Beam for beam:// invitation links.
+supported_mime_type:
+  - x-scheme-handler/beam

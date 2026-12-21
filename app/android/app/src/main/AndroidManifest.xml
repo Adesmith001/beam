@@ -75,6 +75,14 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
 
+            <!-- Open Beam invitation links: beam://connect/1?... -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="beam" android:host="connect" />
+            </intent-filter>
+
         </activity>
 
         <!-- Quick tile to launch the app -->

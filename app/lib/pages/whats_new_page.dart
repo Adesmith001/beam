@@ -15,10 +15,8 @@ class WhatsNewPage extends StatelessWidget {
   });
 
   static WhatsNewPage? fromLastVersion({required String? lastVersion}) {
-    return switch (lastVersion) {
-      null => WhatsNewPage(version: '1.18.0', strings: t.whatsNewPage.changes.v1_18_0),
-      _ => null,
-    };
+    // Beam 1.0.0 has its own release notes; never show upstream LocalSend's 1.18.0 dialog.
+    return null;
   }
 
   @override

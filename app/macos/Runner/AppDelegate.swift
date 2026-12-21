@@ -49,7 +49,7 @@ class AppDelegate: FlutterAppDelegate {
     }
     
     override func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showLocalSendFromMenuBar()
+        sendPendingItemsToFlutter()
         return false
     }
     
@@ -61,6 +61,9 @@ class AppDelegate: FlutterAppDelegate {
         
         self.pendingStringsObservation = Defaults.observe(.pendingStrings) { change in
             guard !Defaults[.pendingStrings].isEmpty else { return }
+            self.sendPendingItemsToFlutter()
+        }
+        if !Defaults[.pendingFiles].isEmpty || !Defaults[.pendingStrings].isEmpty {
             self.sendPendingItemsToFlutter()
         }
     }
@@ -184,7 +187,7 @@ class AppDelegate: FlutterAppDelegate {
                 NSWindow.removeFrame(usingName: windowFrameStorageName)
             }
             result(nil)
-        case "removeDestinationFolderAccess":
+        case "removeDestinationFolderAccess", "removeExistingDestinationAccess":
             removeExistingDestinationAccess()
             result(nil)
         case "persistDestinationFolderAccess":
@@ -239,6 +242,8 @@ class AppDelegate: FlutterAppDelegate {
         }
     }
     
+    private var activeDestinationURL: URL?
+
     private func saveDestinationFolderAccess(_ folderPath: String) throws {
         let folderURL = URL(fileURLWithPath: folderPath)
         let bookmarkData = try folderURL.bookmarkData(
@@ -247,23 +252,31 @@ class AppDelegate: FlutterAppDelegate {
             relativeTo: nil
         )
         Defaults[.destinationFolderBookmark] = bookmarkData
+        restoreDestinationFolderAccess()
     }
     
     private func removeExistingDestinationAccess() {
-        guard let existingBookmarkData = Defaults[.destinationFolderBookmark] else { return }
-        if let url = SecurityScopedResourceManager.shared.startAccessing(bookmark: existingBookmarkData) {
-            SecurityScopedResourceManager.shared.stopAccessing(url: url)
-            Defaults[.destinationFolderBookmark] = nil
+        if let active = activeDestinationURL {
+            active.stopAccessingSecurityScopedResource()
+            activeDestinationURL = nil
         }
+        Defaults[.destinationFolderBookmark] = nil
     }
     
     private func restoreDestinationFolderAccess() {
+        if let active = activeDestinationURL {
+            active.stopAccessingSecurityScopedResource()
+            activeDestinationURL = nil
+        }
         guard let bookmarkData = Defaults[.destinationFolderBookmark] else { return }
         do {
             var isStale = false
             let url = try URL(resolvingBookmarkData: bookmarkData, options: .withSecurityScope, bookmarkDataIsStale: &isStale)
-            if !isStale {
-                let _ = url.startAccessingSecurityScopedResource()
+            if url.startAccessingSecurityScopedResource() {
+                activeDestinationURL = url
+            }
+            if isStale {
+                try? saveDestinationFolderAccess(url.path)
             }
         } catch {
             print("Failed to restore folder access: \(error)")

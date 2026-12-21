@@ -1,3 +1,15 @@
+## 1.0.0 (2026-12-21)
+
+- feat: first Beam 1.0.0 release based on LocalSend
+- feat: receive directly into connected or bookmarked folders via Android SAF, iOS folder bookmarks, and macOS security-scoped bookmarks
+- feat: show Transfers and richer history with failure summaries on both desktop and mobile
+- feat: multi-select and add whole folders from File Search, reuse a warm index, and safely remove duplicates from Beam’s own file storage
+- feat: open `beam://connect/1` invitation links with confirmation and QR/cert fingerprint verification
+- feat: Beam-branded browser pages for web transfers, including folder upload that keeps the folder structure
+- feat: visibility toggle to stop advertising this device to nearby discovery
+- fix: unify App Group identifiers and ShareExtension handling on macOS and iOS, and advertise `_beam._tcp` in Bonjour services
+- fix: align packaging metadata, dependencies, and version numbers for `1.0.0`
+
 ## 1.19.1 (2026-12-11)
 
 - feat: show a banner in the receive tab instead of a popup for what's new after an update (@Tienisto)

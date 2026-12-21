@@ -1,102 +1,131 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LocalSend</title>
+    <title>Beam</title>
     <style>
+        :root {
+            color-scheme: light dark;
+            --brand: #455bef;
+            --brand-hover: #3738a7;
+            --accent: #26c9dc;
+            --bg: #f6f7fb;
+            --card: #ffffff;
+            --text: #1c2230;
+            --muted: #5b6375;
+            --danger: #c62828;
+            --drop-bg: #eceeff;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #121522;
+                --card: #1d2235;
+                --text: #eef0f8;
+                --muted: #a5adc2;
+                --danger: #ff8a80;
+                --drop-bg: #262d4d;
+            }
+        }
         body {
-            font-family: sans-serif, system-ui;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
             margin: 0;
             line-height: 1.5;
             text-align: center;
+            background-color: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
         }
-
-        a {
-            text-decoration: none;
-            color: #FFFFFF;
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            padding: 24px 16px 8px;
         }
-
+        .brand {
+            font-size: 28px;
+            font-weight: 800;
+            letter-spacing: -0.8px;
+        }
+        noscript {
+            display: block;
+            padding: 8px 16px;
+            color: var(--danger);
+        }
+        #status-text {
+            color: var(--muted);
+            padding: 0 1em;
+            font-size: 1.05em;
+        }
         #file-list {
             box-sizing: border-box;
             width: 100%;
             max-width: 1000px;
-            padding: 0 1em;
+            padding: 0 1em 1em;
             margin: 0 auto;
             text-align: left;
+            overflow: hidden;
         }
-
         .file-item {
+            box-sizing: border-box;
             display: table;
             width: 100%;
-            padding: 0.5em 1em;
-            background-color: #00796B;
-            border-radius: 0.5em;
-            margin-bottom: 1em;
-            float: left;
-            box-sizing: border-box;
+            padding: 0.75em 1em;
+            background-color: var(--brand);
+            color: #ffffff;
+            border-radius: 0.65em;
+            margin-bottom: 0.75em;
+            text-decoration: none;
         }
-
-        .file-item:hover {
-            background-color: #009688;
+        a.file-item {
+            text-decoration: none;
+            color: #ffffff;
         }
-
+        a.file-item:hover, a.file-item:focus-visible {
+            background-color: var(--brand-hover);
+        }
         .file-name-cell, .file-size-cell, .file-index-cell {
             display: table-cell;
             vertical-align: middle;
         }
-
         .file-name-cell {
             width: 100%;
-            padding: 0 0.5em;
+            padding: 0 0.75em;
+            word-break: break-word;
         }
-
         .file-size-cell, .file-index-cell {
-            font-size: 0.8em;
+            font-size: 0.85em;
             white-space: nowrap;
-            color: #E0E0E0;
+            color: #e5e8ff;
         }
-
-        /* Two columns layout */
-        .file-item {
+        #file-list .file-item {
             width: 100%;
         }
-
-        @media screen and (min-width: 768px) {
-            #file-list.file-item {
-                width: 48%;
-                margin-right: 2%;
-            }
-            #file-list.file-item:nth-child(2n) {
-                margin-right: 0;
-            }
-        }
-
-        /* Single file mode */
-
         #single-file {
             box-sizing: border-box;
             width: 100%;
             text-align: left;
-            max-width: 400px;
+            max-width: 440px;
             padding: 0 1em;
             margin: 0 auto;
         }
     </style>
 </head>
 <body>
+<header><svg viewBox="0 0 512 512" width="44" height="44" aria-hidden="true">
+        <line x1="112" y1="320" x2="254" y2="178" stroke="#3738a7" stroke-width="50" stroke-linecap="round"/>
+        <line x1="192" y1="350" x2="364" y2="178" stroke="#455bef" stroke-width="58" stroke-linecap="round"/>
+        <line x1="296" y1="336" x2="390" y2="242" stroke="#26c9dc" stroke-width="38" stroke-linecap="round"/>
+    </svg><span class="brand">Beam</span></header>
 <noscript>
-    LocalSend requires JavaScript, which is currently disabled. Please enable it and try again.
+    Beam requires JavaScript to list and download files. Please enable JavaScript and reload.
 </noscript>
-
-<h1 style="padding: 0.5em">LocalSend</h1>
 <p id="status-text"></p>
 <div id="file-list"></div>
 <div id="single-file"></div>
 
 <script>
-    // IMPORTANT: This script works in Internet Explorer 8!
-
     var BASE_URL = '/api/localsend/v2';
 
     var i18n = {};
@@ -104,17 +133,17 @@
     var queryParams = location.search.slice(1).split('&');
     var queryPin = null;
 
-    // Parse query parameters manually for IE
+    // Parse query parameters manually for maximum browser compatibility.
     for (var i = 0; i < queryParams.length; i++) {
       var pair = queryParams[i].split('=');
-      if (pair[0] === 'pin') {
+      if (pair[0] === 'pin' && pair[1] !== undefined) {
         queryPin = decodeURIComponent(pair[1]);
         break;
       }
     }
 
     function firstRequestFiles() {
-      document.getElementById('status-text').innerText = i18n.waiting;
+      document.getElementById('status-text').innerText = i18n.waiting || 'Waiting for response…';
       var initialUrl = BASE_URL + '/prepare-download';
 
       if (sessionId) {
@@ -133,12 +162,12 @@
         }
 
         if (response.status === 403) {
-          document.getElementById('status-text').innerText = i18n.rejected;
+          document.getElementById('status-text').innerText = i18n.rejected || 'Rejected';
           return;
         }
 
         if (response.status === 429) {
-          document.getElementById('status-text').innerText = i18n.tooManyAttempts;
+          document.getElementById('status-text').innerText = i18n.tooManyAttempts || 'Too many attempts';
           return;
         }
 
@@ -152,9 +181,9 @@
     }
 
     function pinRequestFiles(firstAttempt) {
-      var pin = prompt(i18n.enterPin + (firstAttempt ? '' : '\n' + i18n.invalidPin));
+      var pin = prompt((i18n.enterPin || 'Enter PIN') + (firstAttempt ? '' : '\n' + (i18n.invalidPin || 'Invalid PIN')));
       if (!pin) {
-        document.getElementById('status-text').innerText = i18n.invalidPin;
+        document.getElementById('status-text').innerText = i18n.invalidPin || 'Invalid PIN';
         return;
       }
 
@@ -165,12 +194,12 @@
         }
 
         if (response.status === 403) {
-          document.getElementById('status-text').innerText = i18n.rejected;
+          document.getElementById('status-text').innerText = i18n.rejected || 'Rejected';
           return;
         }
 
         if (response.status === 429) {
-          document.getElementById('status-text').innerText = i18n.tooManyAttempts;
+          document.getElementById('status-text').innerText = i18n.tooManyAttempts || 'Too many attempts';
           return;
         }
 
@@ -220,29 +249,24 @@
       sessionId = data.sessionId;
       sessionStorage.setItem('sessionId', sessionId);
 
-      document.getElementById('status-text').innerText = i18n.files + ' (' + getKeys(data.files).length + ')';
-
-      // Handling file display
+      document.getElementById('status-text').innerText = (i18n.files || 'Files') + ' (' + getKeys(data.files).length + ')';
       handleFilesDisplay(files, sessionId);
     }
 
-    function handleFilesDisplay(files, sessionId) {
+    function handleFilesDisplay(files, currentSessionId) {
       var html = '';
       var fileKeys = getKeys(files);
       for (var i = 0; i < fileKeys.length; i++) {
         var file = files[fileKeys[i]];
-        html += '<a class="file-item" href="' + BASE_URL + '/download?sessionId=' + encodeURIComponent(sessionId) + '&fileId=' + encodeURIComponent(fileKeys[i]) + '">' +
+        html += '<a class="file-item" href="' + BASE_URL + '/download?sessionId=' + encodeURIComponent(currentSessionId) + '&fileId=' + encodeURIComponent(fileKeys[i]) + '">' +
             '<div class="file-index-cell">' + (i + 1) + '</div>' +
             '<div class="file-name-cell">' + escapeHtml(file.fileName) + '</div>' +
             '<div class="file-size-cell">' + formatBytes(file.size) + '</div>' +
             '</a>';
       }
 
-      if (fileKeys.length === 1) {
-        document.getElementById('single-file').innerHTML = html;
-      } else {
-        document.getElementById('file-list').innerHTML = html;
-      }
+      document.getElementById('single-file').innerHTML = fileKeys.length === 1 ? html : '';
+      document.getElementById('file-list').innerHTML = fileKeys.length === 1 ? '' : html;
     }
 
     function escapeHtml(text) {

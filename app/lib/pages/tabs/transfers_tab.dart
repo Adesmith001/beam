@@ -1,15 +1,19 @@
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
+import 'package:localsend_app/pages/home_page.dart';
+import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/pages/progress_page.dart';
 import 'package:localsend_app/pages/receive_history_page.dart';
 import 'package:localsend_app/provider/file_transfer_provider.dart';
+import 'package:localsend_app/provider/network/send_history_store.dart';
 import 'package:localsend_app/provider/network/send_provider.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_isolates/model/session_status.dart';
+import 'package:localsend_isolates/util/file_size_helper.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 import 'package:routerino/routerino.dart';
 
-/// Shows live transfers above the persisted receive history.
+/// Shows live transfers above send history and persisted receive history.
 class TransfersTab extends StatelessWidget {
   const TransfersTab({super.key});
 
@@ -21,83 +25,140 @@ class TransfersTab extends StatelessWidget {
     final progress = context.watch(fileTransferProvider);
     final sendHistory = context.watch(sendHistoryProvider).where((entry) => !sends.any((session) => session.sessionId == entry.id)).toList();
 
-    return Column(
-      children: [
-        if (queued.isNotEmpty || sends.isNotEmpty || receive != null)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 280),
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final job in queued)
-                  ListTile(
-                    leading: const Icon(Icons.hourglass_bottom),
-                    title: Text(job.peer),
-                    subtitle: Text('${t.general.queue} · ${t.general.files}: ${job.fileCount}'),
-                    trailing: IconButton(
-                      tooltip: t.general.cancel,
-                      icon: const Icon(Icons.close),
-                      onPressed: () => context.ref.notifier(sendProvider).cancelQueuedSession(job.id),
-                    ),
-                  ),
-                for (final session in sends)
-                  _TransferTile(
-                    sessionId: session.sessionId,
-                    peer: session.target.alias,
-                    title: t.progressPage.titleSending,
-                    sending: true,
-                    status: session.status,
-                    canResume: canResumeSend(session),
-                    canPause: context.ref.notifier(sendProvider).canPauseSession(session.sessionId),
-                    error: session.status == SessionStatus.paused
-                        ? null
-                        : session.errorMessage ?? (session.files.values.map((file) => file.errorMessage).whereType<String>().firstOrNull),
-                    progress: _progress(
-                      progress,
-                      session.sessionId,
-                      [
-                        for (final file in session.files.values)
-                          if (file.token != null) (file.file.id, file.file.size),
-                      ],
-                    ),
-                  ),
-                if (receive != null)
-                  _TransferTile(
-                    sessionId: receive.sessionId,
-                    peer: receive.senderAlias,
-                    title: t.progressPage.titleReceiving,
-                    sending: false,
-                    status: receive.status,
-                    progress: _progress(
-                      progress,
-                      receive.sessionId,
-                      [
-                        for (final file in receive.files.values)
-                          if (file.desiredName != null) (file.file.id, file.file.size),
-                      ],
-                    ),
-                  ),
-              ],
+    final header = <Widget>[
+      if (queued.isNotEmpty || sends.isNotEmpty || receive != null) ...[
+        for (final job in queued)
+          _TileMargin(
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.hourglass_bottom),
+              title: Text(job.peer),
+              subtitle: Text('${t.general.queue} · ${t.general.files}: ${job.fileCount}'),
+              trailing: IconButton(
+                tooltip: t.general.cancel,
+                icon: const Icon(Icons.close),
+                onPressed: () => context.ref.notifier(sendProvider).cancelQueuedSession(job.id),
+              ),
             ),
           ),
-        if (sendHistory.isNotEmpty)
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxHeight: 200),
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final entry in sendHistory)
-                  ListTile(
-                    leading: const Icon(Icons.history),
-                    title: Text(entry.peer),
-                    subtitle: Text('${_historyStatus(entry.status)} · ${t.general.files}: ${entry.fileCount}'),
-                  ),
-              ],
+        for (final session in sends)
+          _TileMargin(
+            child: _TransferTile(
+              sessionId: session.sessionId,
+              peer: session.target.alias,
+              title: t.progressPage.titleSending,
+              sending: true,
+              status: session.status,
+              canResume: canResumeSend(session),
+              canPause: context.ref.notifier(sendProvider).canPauseSession(session.sessionId),
+              error: session.status == SessionStatus.paused
+                  ? null
+                  : session.errorMessage ?? (session.files.values.map((file) => file.errorMessage).whereType<String>().firstOrNull),
+              progress: _progress(
+                progress,
+                session.sessionId,
+                [
+                  for (final file in session.files.values)
+                    if (file.token != null) (file.file.id, file.file.size),
+                ],
+              ),
             ),
           ),
-        const Expanded(child: ReceiveHistoryPage(embedded: true)),
+        if (receive != null)
+          _TileMargin(
+            child: _TransferTile(
+              sessionId: receive.sessionId,
+              peer: receive.senderAlias,
+              title: t.progressPage.titleReceiving,
+              sending: false,
+              status: receive.status,
+              progress: _progress(
+                progress,
+                receive.sessionId,
+                [
+                  for (final file in receive.files.values)
+                    if (file.desiredName != null) (file.file.id, file.file.size),
+                ],
+              ),
+            ),
+          ),
+        const SizedBox(height: 12),
+        const Divider(height: 1),
       ],
+      if (sendHistory.isNotEmpty) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(5, 16, 5, 4),
+          child: Text(t.beam.sendHistory, style: Theme.of(context).textTheme.titleMedium),
+        ),
+        for (final entry in sendHistory)
+          _TileMargin(
+            child: ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: const Icon(Icons.history),
+              title: Text(entry.peer),
+              subtitle: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('${_historyStatus(entry.status)} · ${t.general.files}: ${entry.fileCount} · ${entry.totalBytes.asReadableFileSize}'),
+                  if (entry.errorMessage != null)
+                    Text(
+                      entry.errorMessage!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    ),
+                ],
+              ),
+              onTap: () => _showHistoryDetails(context, entry),
+            ),
+          ),
+      ],
+    ];
+
+    return ReceiveHistoryPage(embedded: true, header: header);
+  }
+
+  static Future<void> _showHistoryDetails(BuildContext context, SendHistoryEntry entry) async {
+    final retrySelected = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final finishedAt = DateTime.fromMillisecondsSinceEpoch(entry.finishedAt).toLocal();
+        final dateLabel =
+            '${finishedAt.year}-${finishedAt.month.toString().padLeft(2, '0')}-${finishedAt.day.toString().padLeft(2, '0')} '
+            '${finishedAt.hour.toString().padLeft(2, '0')}:${finishedAt.minute.toString().padLeft(2, '0')}';
+        final failed = entry.status != SessionStatus.finished;
+        return AlertDialog(
+          title: Text(entry.peer),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(_historyStatus(entry.status), style: Theme.of(context).textTheme.titleSmall),
+              const SizedBox(height: 12),
+              Text('${t.general.files}: ${entry.fileCount} · ${entry.totalBytes.asReadableFileSize}'),
+              const SizedBox(height: 4),
+              Text(dateLabel, style: Theme.of(context).textTheme.bodySmall),
+              if (entry.errorMessage != null) ...[
+                const SizedBox(height: 12),
+                Text(entry.errorMessage!, style: TextStyle(color: Theme.of(context).textTheme.bodySmall?.color)),
+              ],
+            ],
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.of(dialogContext).pop(false), child: Text(t.general.close)),
+            if (failed)
+              FilledButton.tonal(
+                onPressed: () => Navigator.of(dialogContext).pop(true),
+                child: Text(t.beam.retry),
+              ),
+          ],
+        );
+      },
     );
+    if (retrySelected == true && context.mounted) {
+      context.ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(t.beam.retrySelectFiles(name: entry.peer))));
+    }
   }
 
   static double? _progress(FileTransferNotifier notifier, String sessionId, List<(String, int)> files) {
@@ -119,6 +180,17 @@ class TransfersTab extends StatelessWidget {
     SessionStatus.tooManyAttempts => t.sendPage.tooManyAttempts,
     _ => t.general.finished,
   };
+}
+
+class _TileMargin extends StatelessWidget {
+  final Widget child;
+
+  const _TileMargin({required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2), child: child);
+  }
 }
 
 class _TransferTile extends StatelessWidget {
@@ -159,6 +231,7 @@ class _TransferTile extends StatelessWidget {
       SessionStatus.tooManyAttempts => t.sendPage.tooManyAttempts,
     };
     return ListTile(
+      contentPadding: EdgeInsets.zero,
       leading: Icon(sending ? Icons.upload_file : Icons.download),
       title: Text(peer),
       subtitle: Column(

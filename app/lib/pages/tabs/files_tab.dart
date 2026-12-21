@@ -93,7 +93,14 @@ class FilesTab extends StatelessWidget {
         }
       }
       if (context.mounted) {
-        await _showBrowser(context, BeamFileSearchPage(sources: sources, historyFile: File(path.join(support.path, 'beam-search-history.json'))));
+        await _showBrowser(
+          context,
+          BeamFileSearchPage(
+            sources: sources,
+            historyFile: File(path.join(support.path, 'beam-search-history.json')),
+            onAddFiles: (files) => _addFiles(context, files),
+          ),
+        );
       }
     } catch (_) {
       if (context.mounted) {

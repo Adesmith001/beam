@@ -1,9 +1,10 @@
 [Desktop Entry]
 Name=Beam
-Exec=localsend_app
+Exec=localsend_app %u
 Icon=beam
 Type=Application
 Terminal=false
 Categories=Utility;
 Comment=
 StartupWMClass=com.adesmith001.beam
+MimeType=x-scheme-handler/beam;

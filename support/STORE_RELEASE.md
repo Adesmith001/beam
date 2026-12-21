@@ -32,4 +32,6 @@ Set these repository secrets through GitHub Settings → Secrets and variables �
 
 Run the workflow on `development`. Download the `.aab` from the first run and upload it in Play Console under Testing → Internal testing. Once the first upload is complete, enable `upload_play_internal` for subsequent builds. Enable `upload_testflight` to upload the IPA to App Store Connect. Apple processes the build before testers can use it. Configure internal testers in TestFlight and Play Console. External TestFlight testing may require beta review.
 
+The store icon (`fastlane/metadata/android/<locale>/images/icon.png`) and `title.txt` are set to the Beam brand for en-US and pt-BR. The phone screenshots are still the inherited LocalSend ones and must be replaced with real Beam screenshots taken on physical devices before submission — they are never generated.
+
 Before public release, complete the store listings, privacy disclosures, age and content ratings, screenshots, and required policy declarations. Review Android permissions for Play policy compliance, especially installed-app visibility, package installation and broad photo access. The inherited screenshots and non-English listings require replacement or review for Beam. Verify physical-device transfers and stock LocalSend compatibility before promoting a build.

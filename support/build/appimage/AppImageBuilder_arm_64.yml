@@ -11,7 +11,7 @@ AppDir:
     id: com.adesmith001.beam
     name: Beam
     icon: beam
-    version: 1.19.1
+    version: 1.0.0
     exec: localsend_app
     exec_args: $@
   apt:

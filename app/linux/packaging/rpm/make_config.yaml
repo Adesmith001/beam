@@ -1,16 +1,16 @@
 display_name: Beam
-packager: Tienisto
-packagerEmail: dev.tien.donam@gmail.com
+packager: Toluwani Somade
+packagerEmail: 119811289+Adesmith001@users.noreply.github.com
 url: https://github.com/Adesmith001/beam
 buildArch: x86_64
-license: MIT
+license: Apache-2.0
 
 icon: assets/img/logo-512.png
 
 requires:
-  # The app links libappindicator3.so.1. Plain "libappindicator" is the GTK2
-  # variant and pulls in gtk2, which the app does not use.
-  - libappindicator-gtk3
+  # The app links libayatana-appindicator3.so.1, provided on Fedora/RHEL by
+  # libayatana-appindicator-gtk3 (Canonical's libappindicator is a different library).
+  - libayatana-appindicator-gtk3
   - xdg-user-dirs
 
 keywords:
@@ -18,8 +18,10 @@ keywords:
   - LAN
   - Files
 
-generic_name: An open source cross-platform alternative to AirDrop
+generic_name: Cross-platform local file sharing
 summary: Share files easily with Beam
+supported_mime_type:
+  - x-scheme-handler/beam
 group: Applications/Utilities
 
 categories:

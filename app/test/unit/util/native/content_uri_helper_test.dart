@@ -118,6 +118,19 @@ void main() {
     });
   });
 
+  group('describeDirectoryUri', () {
+    test('uses the last folder segment of a tree URI', () {
+      expect(
+        ContentUriHelper.describeDirectoryUri('content://com.android.externalstorage.documents/tree/primary%3ADownload%2FBeam'),
+        'Beam',
+      );
+      expect(
+        ContentUriHelper.describeDirectoryUri('content://com.android.externalstorage.documents/tree/primary%3A'),
+        'primary',
+      );
+    });
+  });
+
   group('convertTreeUriToDocumentUri', () {
     test('should return the document uri from the tree uri', () {
       expect(

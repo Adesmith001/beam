@@ -1,80 +1,148 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LocalSend</title>
+    <title>Beam</title>
     <style>
+        :root {
+            color-scheme: light dark;
+            --brand: #455bef;
+            --brand-hover: #3738a7;
+            --accent: #26c9dc;
+            --bg: #f6f7fb;
+            --card: #ffffff;
+            --text: #1c2230;
+            --muted: #5b6375;
+            --danger: #c62828;
+            --drop-bg: #eceeff;
+        }
+        @media (prefers-color-scheme: dark) {
+            :root {
+                --bg: #121522;
+                --card: #1d2235;
+                --text: #eef0f8;
+                --muted: #a5adc2;
+                --danger: #ff8a80;
+                --drop-bg: #262d4d;
+            }
+        }
         body {
-            font-family: sans-serif, system-ui;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
             margin: 0;
             line-height: 1.5;
             text-align: center;
+            background-color: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
         }
-
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 12px;
+            padding: 24px 16px 8px;
+        }
+        .brand {
+            font-size: 28px;
+            font-weight: 800;
+            letter-spacing: -0.8px;
+        }
+        noscript {
+            display: block;
+            padding: 8px 16px;
+            color: var(--danger);
+        }
         #content {
             box-sizing: border-box;
-            width: 100%;
-            max-width: 400px;
-            margin: 15vh auto 0;
-            padding: 1em;
-            border: 2px dashed transparent;
-            border-radius: 0.5em;
+            width: calc(100% - 32px);
+            max-width: 480px;
+            margin: 36px auto 40px;
+            padding: 24px 20px;
+            background-color: var(--card);
+            border: 2px dashed #cfd4e6;
+            border-radius: 1em;
+            transition: border-color 0.15s ease, background-color 0.15s ease;
         }
-
         #content.drag-over {
-            border-color: #00796B;
-            background-color: #E0F2F1;
+            border-color: var(--brand);
+            background-color: var(--drop-bg);
         }
-
-        #upload-button {
+        .upload-btn {
+            display: block;
             width: 100%;
-            padding: 1em;
+            padding: 0.9em 1em;
+            margin-bottom: 10px;
             font-family: inherit;
-            font-size: 1.5em;
-            color: #FFFFFF;
-            background-color: #00796B;
+            font-size: 1.15em;
+            font-weight: 600;
+            color: #ffffff;
+            background-color: var(--brand);
             border: none;
-            border-radius: 0.5em;
+            border-radius: 0.6em;
             cursor: pointer;
         }
-
-        #upload-button:hover {
-            background-color: #009688;
+        .upload-btn:hover {
+            background-color: var(--brand-hover);
         }
-
+        .upload-btn.secondary {
+            background-color: #e9ecfd;
+            color: var(--brand);
+        }
+        .upload-btn.secondary:hover {
+            background-color: #d8dffd;
+        }
+        @media (prefers-color-scheme: dark) {
+            .upload-btn.secondary {
+                background-color: #2a3258;
+                color: #cdd6ff;
+            }
+            .upload-btn.secondary:hover {
+                background-color: #353f6e;
+            }
+        }
         #status-text {
             display: none;
-            font-size: 1.5em;
+            font-size: 1.05em;
+            margin: 12px 0 0;
         }
-
         #status-text.error {
-            color: #C62828;
+            color: var(--danger);
         }
-
         #progress-text {
             display: none;
-            font-size: 1.5em;
+            font-size: 1.05em;
+            margin: 8px 0 0;
         }
-
         #drop-hint {
-            margin-top: 0.75em;
-            color: #616161;
+            margin: 8px 0 0;
+            color: var(--muted);
+        }
+        #privacy-hint {
+            margin: 14px 0 0;
+            font-size: 0.85em;
+            color: var(--muted);
         }
     </style>
 </head>
 <body>
+<header><svg viewBox="0 0 512 512" width="44" height="44" aria-hidden="true">
+        <line x1="112" y1="320" x2="254" y2="178" stroke="#3738a7" stroke-width="50" stroke-linecap="round"/>
+        <line x1="192" y1="350" x2="364" y2="178" stroke="#455bef" stroke-width="58" stroke-linecap="round"/>
+        <line x1="296" y1="336" x2="390" y2="242" stroke="#26c9dc" stroke-width="38" stroke-linecap="round"/>
+    </svg><span class="brand">Beam</span></header>
 <noscript>
-    LocalSend requires JavaScript, which is currently disabled. Please enable it and try again.
+    Beam requires JavaScript to send files from your browser. Please enable JavaScript and reload.
 </noscript>
-
-<h1 style="padding: 0.5em">LocalSend</h1>
 <div id="content">
-    <button id="upload-button" type="button">Upload</button>
-    <p id="drop-hint">Place items to share.</p>
+    <button id="upload-button" class="upload-btn" type="button">Upload files</button>
+    <button id="folder-button" class="upload-btn secondary" type="button">Upload folder</button>
+    <p id="drop-hint">Place files or folders to share.</p>
     <input id="file-input" type="file" multiple style="display: none">
+    <input id="folder-input" type="file" webkitdirectory directory multiple style="display: none">
     <p id="status-text"></p>
     <p id="progress-text"></p>
+    <p id="privacy-hint">Files are sent directly to the Beam device on your network. Folder structure is preserved for Beam receivers.</p>
 </div>
 
 <script>
@@ -87,10 +155,10 @@
     // dragenter/dragleave fire for every nested element, so the drop zone is only left when this reaches zero.
     var dragDepth = 0;
 
-    // Parse query parameters manually for IE
+    // Parse query parameters manually for maximum browser compatibility.
     for (var i = 0; i < queryParams.length; i++) {
       var pair = queryParams[i].split('=');
-      if (pair[0] === 'pin') {
+      if (pair[0] === 'pin' && pair[1] !== undefined) {
         pin = decodeURIComponent(pair[1]);
         break;
       }
@@ -128,6 +196,7 @@
 
     function setButtonVisible(visible) {
       document.getElementById('upload-button').style.display = visible ? 'block' : 'none';
+      document.getElementById('folder-button').style.display = visible ? 'block' : 'none';
       document.getElementById('drop-hint').style.display = visible ? 'block' : 'none';
     }
 
@@ -148,27 +217,110 @@
       return false;
     }
 
-    function getDroppedFiles(dataTransfer) {
-      var files = [];
-      var items = dataTransfer.items;
-      if (items && items.length > 0 && items[0].webkitGetAsEntry) {
-        for (var i = 0; i < items.length; i++) {
-          // Directories cannot be read as blobs, so uploading them would fail midway; skip them.
-          var entry = items[i].webkitGetAsEntry();
-          if (entry && entry.isDirectory) {
-            continue;
-          }
-          var file = items[i].getAsFile();
-          if (file) {
-            files.push(file);
-          }
+    // Produces a clean relative path with forward slashes and no '..' components.
+    function buildRelativePath(rawPath, fallbackName) {
+      var parts = String(rawPath || '').replace(/\\/g, '/').split('/');
+      var clean = [];
+      for (var i = 0; i < parts.length; i++) {
+        var part = parts[i];
+        if (!part || part === '.' || part === '..') {
+          continue;
         }
-      } else {
-        for (var i = 0; i < dataTransfer.files.length; i++) {
-          files.push(dataTransfer.files[i]);
+        clean.push(part);
+      }
+      return clean.length > 0 ? clean.join('/') : (fallbackName || 'file');
+    }
+
+    // readEntries() returns at most ~100 entries per call in Chromium, so keep
+    // reading batches until the reader returns an empty array.
+    function readAllEntries(reader, done) {
+      var all = [];
+      function readBatch() {
+        reader.readEntries(function (batch) {
+          if (!batch || batch.length === 0) {
+            done(all);
+            return;
+          }
+          for (var i = 0; i < batch.length; i++) {
+            all.push(batch[i]);
+          }
+          readBatch();
+        }, function () {
+          done(all);
+        });
+      }
+      readBatch();
+    }
+
+    function walkEntry(entry, parentRelative, out, onDone) {
+      if (entry.isFile) {
+        entry.file(function (file) {
+          var raw = entry.fullPath ? entry.fullPath : (parentRelative ? parentRelative + '/' + file.name : file.name);
+          out.push({ file: file, name: buildRelativePath(raw, file.name) });
+          onDone();
+        }, function () {
+          onDone();
+        });
+        return;
+      }
+      if (entry.isDirectory) {
+        var folderName = entry.name || (entry.fullPath ? entry.fullPath.replace(/^\/+|\/+$/g, '') : '');
+        var childPrefix = entry.fullPath ? buildRelativePath(entry.fullPath, folderName) : (parentRelative ? parentRelative + '/' + folderName : folderName);
+        readAllEntries(entry.createReader(), function (children) {
+          if (children.length === 0) {
+            onDone();
+            return;
+          }
+          var remaining = children.length;
+          for (var i = 0; i < children.length; i++) {
+            (function (child) {
+              walkEntry(child, childPrefix, out, function () {
+                remaining--;
+                if (remaining === 0) {
+                  onDone();
+                }
+              });
+            })(children[i]);
+          }
+        });
+        return;
+      }
+      onDone();
+    }
+
+    // Collects both regular files and whole dropped folders (keeping relative paths).
+    function collectDroppedItems(dataTransfer, callback) {
+      var items = dataTransfer.items;
+      var roots = [];
+      if (items && items.length > 0 && typeof items[0].webkitGetAsEntry === 'function') {
+        for (var i = 0; i < items.length; i++) {
+          var entry = items[i].webkitGetAsEntry ? items[i].webkitGetAsEntry() : null;
+          if (entry) {
+            roots.push(entry);
+          }
         }
       }
-      return files;
+
+      if (roots.length > 0) {
+        var out = [];
+        var remaining = roots.length;
+        for (var r = 0; r < roots.length; r++) {
+          walkEntry(roots[r], '', out, function () {
+            remaining--;
+            if (remaining === 0) {
+              callback(out);
+            }
+          });
+        }
+        return;
+      }
+
+      var fallback = [];
+      for (var f = 0; f < dataTransfer.files.length; f++) {
+        var file = dataTransfer.files[f];
+        fallback.push({ file: file, name: buildRelativePath(file.webkitRelativePath || file.name, file.name) });
+      }
+      callback(fallback);
     }
 
     function showStatus(text, isError) {
@@ -198,27 +350,39 @@
     // Ends the upload flow after all files have been sent.
     function finishWithSuccess() {
       uploading = false;
-      showStatus('');
+      showStatus('', false);
+      hideProgress();
       setButtonVisible(true);
     }
 
-    function startUpload(fileList) {
+    // items: Array of { file: File, name: String } (name may be a relative folder path).
+    function startUpload(items) {
+      if (uploading) {
+        return;
+      }
+      if (!items || items.length === 0) {
+        showStatus('No files to upload.', true);
+        return;
+      }
       uploading = true;
       setButtonVisible(false);
       hideProgress();
-      showStatus(i18n.waiting);
+      showStatus(i18n.waiting || 'Waiting for response…', false);
 
       var selectedFiles = {};
+      var selectedNames = {};
       var filesDto = {};
-      for (var i = 0; i < fileList.length; i++) {
-        var file = fileList[i];
+      for (var i = 0; i < items.length; i++) {
+        var entry = items[i];
         var fileId = String(i);
-        selectedFiles[fileId] = file;
+        var relativeName = buildRelativePath(entry.name, entry.file.name);
+        selectedFiles[fileId] = entry.file;
+        selectedNames[fileId] = relativeName;
         filesDto[fileId] = {
           id: fileId,
-          fileName: file.name,
-          size: file.size,
-          fileType: file.type || 'application/octet-stream'
+          fileName: relativeName,
+          size: entry.file.size,
+          fileType: entry.file.type || 'application/octet-stream'
         };
       }
 
@@ -246,9 +410,9 @@
 
       makeRequest(url, 'POST', body, function (response) {
         if (response.status === 401) {
-          var newPin = prompt(i18n.enterPin + (firstAttempt ? '' : '\n' + i18n.invalidPin));
+          var newPin = prompt((i18n.enterPin || 'Enter PIN') + (firstAttempt ? '' : '\n' + (i18n.invalidPin || 'Invalid PIN')));
           if (!newPin) {
-            finishWithError(i18n.invalidPin);
+            finishWithError(i18n.invalidPin || 'Invalid PIN');
             return;
           }
           pin = newPin;
@@ -257,23 +421,23 @@
         }
 
         if (response.status === 429) {
-          finishWithError(i18n.tooManyAttempts);
+          finishWithError(i18n.tooManyAttempts || 'Too many attempts');
           return;
         }
 
         if (response.status === 403) {
-          finishWithError(i18n.uploadRejected);
+          finishWithError(i18n.uploadRejected || 'Rejected');
           return;
         }
 
         if (response.status === 409) {
-          finishWithError(i18n.busy);
+          finishWithError(i18n.busy || 'Busy');
           return;
         }
 
         if (response.status === 204) {
           // The recipient accepted the request but declined every file.
-          finishWithError(i18n.uploadRejected);
+          finishWithError(i18n.uploadRejected || 'Rejected');
           return;
         }
 
@@ -291,7 +455,7 @@
       var fileIds = getKeys(tokens);
       var total = fileIds.length;
 
-      showStatus('');
+      showStatus('', false);
       showProgress(0, total);
 
       function uploadNext(index) {
@@ -345,16 +509,39 @@
       return keys;
     }
 
+    function itemsFromInput(input) {
+      var out = [];
+      for (var i = 0; i < input.files.length; i++) {
+        var file = input.files[i];
+        out.push({
+          file: file,
+          name: buildRelativePath(file.webkitRelativePath || file.name, file.name)
+        });
+      }
+      input.value = '';
+      return out;
+    }
+
     function init() {
       var fileInput = document.getElementById('file-input');
+      var folderInput = document.getElementById('folder-input');
+
       document.getElementById('upload-button').onclick = function () {
         fileInput.click();
       };
+      document.getElementById('folder-button').onclick = function () {
+        folderInput.click();
+      };
       fileInput.onchange = function () {
-        if (fileInput.files.length > 0) {
-          startUpload(fileInput.files);
-          // Reset the input so selecting the same files again fires this event.
-          fileInput.value = '';
+        var items = itemsFromInput(fileInput);
+        if (items.length > 0) {
+          startUpload(items);
+        }
+      };
+      folderInput.onchange = function () {
+        var items = itemsFromInput(folderInput);
+        if (items.length > 0) {
+          startUpload(items);
         }
       };
 
@@ -398,10 +585,13 @@
         if (uploading) {
           return;
         }
-        var files = getDroppedFiles(e.dataTransfer);
-        if (files.length > 0) {
-          startUpload(files);
-        }
+        collectDroppedItems(e.dataTransfer, function (items) {
+          if (items.length > 0) {
+            startUpload(items);
+          } else {
+            showStatus('No files to upload.', true);
+          }
+        });
       });
 
       fetchI18n(function () {});

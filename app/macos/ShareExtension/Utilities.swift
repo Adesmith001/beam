@@ -80,14 +80,14 @@ class ExtensionController: NSViewController {
     }
     
     override func loadView() {
-        Task { @MainActor in // Not sure if this is needed, but added just in case.
+        self.view = NSView(frame: NSRect(x: 0, y: 0, width: 1, height: 1))
+        guard let context = extensionContext else { return }
+        Task { @MainActor [weak self] in
             do {
-                extensionContext!.completeRequest(
-                    returningItems: try await run(extensionContext!),
-                    completionHandler: nil
-                )
+                let items = try await self?.run(context) ?? []
+                context.completeRequest(returningItems: items, completionHandler: nil)
             } catch {
-                extensionContext!.cancelRequest(withError: error)
+                context.cancelRequest(withError: error)
             }
         }
     }
@@ -97,13 +97,12 @@ class ExtensionController: NSViewController {
 
 extension NSItemProvider: @unchecked Sendable {}
 
-fileprivate func isAppRunning(at url: URL) -> Bool {
-    NSWorkspace.shared.runningApplications.contains { $0.bundleURL == url }
-}
-
 func launchAppIfNeeded(appURL: URL) {
-    guard !isAppRunning(at: appURL) else { return }
-    NSWorkspace.shared.openApplication(at: appURL, configuration: NSWorkspace.OpenConfiguration()) { (app, error) in
+    // Always hand off to the app: opening an already running instance triggers
+    // applicationShouldHandleReopen so freshly shared items are picked up.
+    let configuration = NSWorkspace.OpenConfiguration()
+    configuration.activates = true
+    NSWorkspace.shared.openApplication(at: appURL, configuration: configuration) { (app, error) in
         if let error = error {
             print("Error opening the application: \(error.localizedDescription)")
         } else if let app = app {

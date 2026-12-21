@@ -5,6 +5,7 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/home_page.dart';
 import 'package:localsend_app/pages/home_page_controller.dart';
 import 'package:localsend_app/provider/selection/selected_sending_files_provider.dart';
+import 'package:localsend_app/util/beam_deep_link.dart';
 import 'package:localsend_app/widget/dialogs/loading_dialog.dart';
 import 'package:refena_flutter/addons.dart';
 import 'package:refena_flutter/refena_flutter.dart';
@@ -26,6 +27,18 @@ class HandleAppStartArgumentsAction extends AsyncGlobalAction {
       return;
     }
 
+    final beamLinks = args.where((arg) => arg.trim().toLowerCase().startsWith('beam://')).toList();
+    final fileArgs = args.where((arg) => !arg.trim().toLowerCase().startsWith('beam://')).toList();
+    if (beamLinks.isNotEmpty) {
+      final navigator = ref.read(navigationProvider).key.currentState;
+      if (navigator != null) {
+        await handleBeamDeepLinks(beamLinks, navigator.context);
+      }
+    }
+    if (fileArgs.isEmpty) {
+      return;
+    }
+
     DialogRoute<void>? progress;
     var shareFailed = false;
     var emptyFolderSkipped = false;
@@ -41,7 +54,7 @@ class HandleAppStartArgumentsAction extends AsyncGlobalAction {
       final filesAdded = await ref
           .redux(selectedSendingFilesProvider)
           .dispatchAsyncTakeResult(
-            LoadSelectionFromArgsAction(args, onShareError: (_, _) => shareFailed = true, onEmptyFolder: () => emptyFolderSkipped = true),
+            LoadSelectionFromArgsAction(fileArgs, onShareError: (_, _) => shareFailed = true, onEmptyFolder: () => emptyFolderSkipped = true),
           );
       if (filesAdded) {
         ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));

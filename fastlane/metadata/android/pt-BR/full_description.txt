@@ -1,7 +1,5 @@
-LocalSend é um app de código aberto para compartilhar arquivos e mensagens entre dispositivos por perto usando a rede WiFi local.
-A comunicação entre dispositivos é criptografada inteiramente via HTTPS.
-Internet não é necessário. Sem rastreamento*. Sem anúncios.
+O Beam compartilha arquivos com dispositivos próximos por uma rede local. Selecione arquivos, conecte-se a um dispositivo próximo e revise as transferências recebidas antes de salvá-las.
 
-Atualmente, este app está disponível no Android, iOS, macOS, Windows e Linux. Você pode encontrar todas as opções de download na página oficial.
+Navegue por arquivos e mídia autorizados, organize uma seleção de envio e acompanhe o progresso das transferências em um só lugar. O Beam é compatível com dispositivos LocalSend e oferece transferências verificadas entre pares Beam.
 
-*O sistema operacional pode ainda coletar dados de utilização.
+As transferências locais não exigem conta nem conexão com a internet. Os dois dispositivos precisam estar na mesma rede local acessível.

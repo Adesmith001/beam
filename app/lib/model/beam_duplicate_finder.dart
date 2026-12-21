@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 import 'package:localsend_app/model/beam_file_index.dart';
+import 'package:localsend_app/model/beam_file_operations.dart';
 import 'package:localsend_app/model/beam_file_source.dart';
 
 class BeamDuplicateGroup {
@@ -31,6 +32,20 @@ class BeamDuplicateScanResult {
   });
 }
 
+class BeamDuplicateCleanupResult {
+  final List<BeamIndexedFile> deleted;
+  final int failedCount;
+
+  const BeamDuplicateCleanupResult({required this.deleted, required this.failedCount});
+
+  int get deletedCount => deleted.length;
+
+  int get deletedBytes => deleted.fold(0, (sum, file) {
+    final size = file.entry.size;
+    return sum + (size == null || size < 0 ? 0 : size);
+  });
+}
+
 class _ScanCancelled implements Exception {}
 
 /// Reads only files with a matching indexed size and hashes them as streams.
@@ -39,6 +54,31 @@ class BeamDuplicateFinder {
   final Map<String, BeamFileSource> sources;
 
   const BeamDuplicateFinder(this.sources);
+
+  /// Deletes only copies belonging to a source that supports file deletion
+  /// ([BeamFileOperations], i.e. Beam's own app files). SAF connected folders,
+  /// bookmarked iOS folders and MediaStore items are never deleted.
+  Future<BeamDuplicateCleanupResult> deleteCopies(Iterable<BeamIndexedFile> copies) async {
+    final deleted = <BeamIndexedFile>[];
+    var failedCount = 0;
+    final done = <String>{};
+    for (final file in copies) {
+      final identity = '${file.sourceId}\u0000${file.entry.id}';
+      if (!done.add(identity)) continue;
+      final source = sources[file.sourceId];
+      if (source == null || file.entry.isDirectory || !file.entry.isAvailable || source is! BeamFileOperations) {
+        failedCount++;
+        continue;
+      }
+      try {
+        await (source as BeamFileOperations).delete(file.entry);
+        deleted.add(file);
+      } catch (_) {
+        failedCount++;
+      }
+    }
+    return BeamDuplicateCleanupResult(deleted: List.unmodifiable(deleted), failedCount: failedCount);
+  }
 
   Future<BeamDuplicateScanResult> scan(
     Iterable<BeamIndexedFile> indexedFiles, {

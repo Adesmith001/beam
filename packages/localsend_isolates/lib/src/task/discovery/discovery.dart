@@ -56,8 +56,8 @@ class DiscoveryService {
     // Announcements are only answered while the server runs: the answer would
     // advertise an HTTP port that nobody listens on otherwise.
     _ref.stream(syncProvider).listen((event) {
-      if (event.prev.serverRunning != event.next.serverRunning) {
-        unawaited(_discovery?.setAnswerAnnouncements(answer: event.next.serverRunning));
+      if (event.prev.serverRunning != event.next.serverRunning || event.prev.discoverable != event.next.discoverable) {
+        unawaited(_discovery?.setAnswerAnnouncements(answer: event.next.serverRunning && event.next.discoverable));
       }
     });
 
@@ -95,14 +95,18 @@ class DiscoveryService {
         _logger.warning('Discovery runs without multicast (group: ${syncState.multicastGroup}, port: ${syncState.port}): $multicastError');
       }
 
-      if (!_ref.read(syncProvider).serverRunning) {
+      final current = _ref.read(syncProvider);
+      if (!current.serverRunning || !current.discoverable) {
         await discovery.setAnswerAnnouncements(answer: false);
       }
 
       _discovery = discovery;
 
-      // Tell everyone in the network that I am online.
-      unawaited(discovery.announce());
+      // Tell everyone in the network that I am online — unless the user asked
+      // for this device to stay out of discovery.
+      if (current.discoverable) {
+        unawaited(discovery.announce());
+      }
 
       await for (final event in discovery.listen()) {
         if (!events.isClosed) {

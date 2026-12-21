@@ -39,6 +39,25 @@ Future<int> getFileDescriptorAndroid({required String uri}) async {
   return fileDescriptor;
 }
 
+/// Resolves (and creates when missing) subfolders under a SAF tree or document
+/// URI, returning the document URI of the target directory.
+///
+/// Unlike string-based URI concatenation, this queries each provider for child
+/// document IDs, which also works on providers with opaque document IDs.
+Future<String> prepareSafParentAndroid({
+  required String parentUri,
+  required String relativeDirectory,
+}) async {
+  final uri = await _methodChannel.invokeMethod<String>('prepareSafParent', {
+    'parentUri': parentUri,
+    'relativeDirectory': relativeDirectory,
+  });
+  if (uri == null || uri.isEmpty) {
+    throw StateError('Android could not prepare folder in $parentUri');
+  }
+  return uri;
+}
+
 Future<void> createDirectory({
   required String documentUri,
   required String directoryName,

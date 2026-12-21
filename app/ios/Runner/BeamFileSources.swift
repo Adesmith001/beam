@@ -20,6 +20,16 @@ final class BeamFileSources: NSObject, UIDocumentPickerDelegate {
   private var pendingPicker: FlutterResult?
   private var documentSelection: DocumentSelection?
   private var sessionFolders: [String: URL] = [:]
+  /// Folders whose security-scoped access is kept open while Beam receives
+  /// files into them (writing happens on background isolates in Rust/Dart).
+  private var activeReceiveScopes: [URL] = []
+  /// Maps filesystem destination path -> bookmark root id so access can be
+  /// restored when receiving later without re-picking.
+  private let receivePathsKey = "beam.receive-folder-paths"
+
+  deinit {
+    for url in activeReceiveScopes { url.stopAccessingSecurityScopedResource() }
+  }
 
   func register(with messenger: FlutterBinaryMessenger) {
     let channel = FlutterMethodChannel(name: "beam-ios-file-source", binaryMessenger: messenger)
@@ -38,6 +48,11 @@ final class BeamFileSources: NSObject, UIDocumentPickerDelegate {
     case "pickFolder": presentDocumentPicker(.folder(replacingID: id), result: result)
     case "pickDocuments": presentDocumentPicker(.files, result: result)
     case "listDocuments": run(result) { try self.listDocuments(id) }
+    case "activateReceiveFolder":
+      run(result) {
+        guard let value = id else { throw BeamSourceError.unavailable }
+        return try self.activateReceiveFolder(value)
+      }
     case "stageDocument":
       run(result) {
         guard let id = id else { throw BeamSourceError.unavailable }
@@ -209,6 +224,62 @@ final class BeamFileSources: NSObject, UIDocumentPickerDelegate {
       }
       return try operation(url)
     }
+  }
+
+  /// Accepts either a bookmarked folder id (or subfolder id `rootId/sub/...`) or a
+  /// previously resolved destination path and returns a filesystem path usable
+  /// as a receive destination while keeping security-scoped access open.
+  private func activateReceiveFolder(_ value: String) throws -> String {
+    let home = NSHomeDirectory()
+    if value == home || value.hasPrefix(home + "/") {
+      return value
+    }
+    let defaults = UserDefaults.standard
+    var pathToRoot = defaults.dictionary(forKey: receivePathsKey) as? [String: String] ?? [:]
+    let saved = bookmarks
+    let rootId: String
+    let suffix: String
+    if let savedRoot = pathToRoot[value] {
+      rootId = savedRoot
+      suffix = ""
+    } else if saved[value] != nil || sessionFolders[value] != nil {
+      rootId = value
+      suffix = ""
+    } else {
+      let parts = value.components(separatedBy: "/")
+      guard let first = parts.first, !first.isEmpty, saved[first] != nil || sessionFolders[first] != nil else {
+        throw BeamSourceError.reauthorizeFolder
+      }
+      rootId = first
+      suffix = parts.dropFirst().joined(separator: "/")
+    }
+
+    let rootURL: URL
+    if let url = sessionFolders[rootId] {
+      rootURL = url
+    } else if let record = saved[rootId] {
+      rootURL = try resolveBookmark(record)
+    } else {
+      throw BeamSourceError.reauthorizeFolder
+    }
+
+    let isSandboxed = rootURL.path.hasPrefix(NSHomeDirectory() + "/") || rootURL.path == NSHomeDirectory()
+    if !isSandboxed, !activeReceiveScopes.contains(where: { $0.path == rootURL.path }) {
+      guard rootURL.startAccessingSecurityScopedResource() else { throw BeamSourceError.reauthorizeFolder }
+      activeReceiveScopes.append(rootURL)
+    }
+
+    var target = rootURL
+    if !suffix.isEmpty {
+      for component in suffix.components(separatedBy: "/") where !component.isEmpty {
+        guard component != ".", component != "..", !component.contains("\u{0}") else { throw BeamSourceError.unavailable }
+        target = target.appendingPathComponent(component, isDirectory: true)
+      }
+      try fileManager.createDirectory(at: target, withIntermediateDirectories: true)
+    }
+    pathToRoot[target.path] = rootId
+    defaults.set(pathToRoot, forKey: receivePathsKey)
+    return target.path
   }
 
   private func listDocuments(_ id: String?) throws -> [[String: Any]] {

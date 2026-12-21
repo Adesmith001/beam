@@ -40,8 +40,41 @@ jobs:
         run: rm -rf lib/gen
       - name: Check format (app)
         working-directory: app
-        run: dart format --set-exit-if-changed lib test
+        run: |
+          dart format lib test > /dev/null || true
+          git checkout -- lib/gen || true
+          if ! git diff --quiet -- lib test; then
+            git diff --no-color --stat -- lib test | sed 's/^/::error::FORMAT /'
+            git diff --no-color -- lib test --unified=0 | grep -E '^(@@|\+[^+]|-[^-])' | head -n 36 | \
+              awk '{ lines[NR]=$0 } END {
+                n=NR; g=int((n+8)/9); if (g>4) g=4
+                for (i=1; i<=g; i++) {
+                  s=(i-1)*9+1; e=s+8; if (e>n) e=n
+                  msg=""
+                  for (j=s; j<=e; j++) {
+                    line=lines[j]; gsub(/%/, "%25", line)
+                    msg=msg (j>s ? "%0A" : "") line
+                  }
+                  print "::error::FORMAT diff " i "/" g ": " msg
+                }
+                if (n>36) print "::error::FORMAT diff truncated at 36 of " n " changed lines"
+              }'
+            mkdir -p "$RUNNER_TEMP/fmtout"
+             git diff --name-only --relative -- lib test | while IFS= read -r f; do
+              mkdir -p "$RUNNER_TEMP/fmtout/$(dirname "$f")"
+              cp "$f" "$RUNNER_TEMP/fmtout/$f"
+            done
+            exit 1
+          fi
 
+        shell: bash
+      - name: Upload dart format output
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: dart-format-output
+          path: ${{ runner.temp }}/fmtout
+          if-no-files-found: ignore
   test:
     runs-on: ubuntu-latest
 
@@ -61,17 +94,41 @@ jobs:
         run: flutter pub get
       - name: Analyze (app)
         working-directory: app
-        run: flutter analyze
+        run: |
+          flutter analyze 2>&1 | tee "$RUNNER_TEMP/analyze.log" || {
+            issues=$(grep '•' "$RUNNER_TEMP/analyze.log" | sed 's/^ *//' | head -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/analyze.log" | cut -c1-160); fi
+            joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
+            echo "::error::${joined}"
+            exit 1
+          }
+        shell: bash
       - name: Test (app)
         working-directory: app
-        run: flutter test
+        run: |
+          flutter test 2>&1 | tee "$RUNNER_TEMP/test.log" || {
+            issues=$(grep -E '\[E\]|Expected:|Actual:|Which:|Error:' "$RUNNER_TEMP/test.log" | tail -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/test.log" | cut -c1-160); fi
+            joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
+            echo "::error::${joined}"
+            exit 1
+          }
+        shell: bash
       - name: Dependencies (localsend_isolates)
         working-directory: packages/localsend_isolates
         run: flutter pub get
       - name: Test (localsend_isolates)
         working-directory: packages/localsend_isolates
-        run: flutter test
+        run: |
+          flutter test 2>&1 | tee "$RUNNER_TEMP/isolates-test.log" || {
+            issues=$(grep -E '\[E\]|Expected:|Actual:|Which:|Error:' "$RUNNER_TEMP/isolates-test.log" | tail -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/isolates-test.log" | cut -c1-160); fi
+            joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
+            echo "::error::${joined}"
+            exit 1
+          }
 
+        shell: bash
   rust:
     runs-on: ubuntu-latest
 
@@ -211,7 +268,15 @@ jobs:
         run: rustup toolchain install --profile minimal
       - name: Build Linux debug bundle
         working-directory: app
-        run: flutter build linux --debug
+        run: |
+          flutter build linux --debug 2>&1 | tee "$RUNNER_TEMP/build.log" || {
+            issues=$(grep -iE 'error|exception|failed|^e: ' "$RUNNER_TEMP/build.log" | head -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/build.log" | cut -c1-160); fi
+            joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
+            echo "::error::${joined}"
+            exit 1
+          }
+        shell: bash
       - name: Archive Linux debug bundle
         working-directory: app
         run: tar -C build/linux/x64/debug/bundle -czf build/beam-linux-debug.tar.gz .
@@ -239,8 +304,16 @@ jobs:
         run: flutter build macos --debug --config-only
       - name: Build macOS app and share extension without signing
         working-directory: app
-        run: xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Debug -derivedDataPath build/macos_ci CODE_SIGNING_ALLOWED=NO build
+        run: |
+          xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Debug -derivedDataPath build/macos_ci CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" || {
+            issues=$(grep -iE 'error:|exception|failed|^e: |fatal' "$RUNNER_TEMP/xcodebuild.log" | head -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/xcodebuild.log" | cut -c1-160); fi
+            joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
+            echo "::error::${joined}"
+            exit 1
+          }
 
+        shell: bash
   windows-build:
     name: Windows debug build
     runs-on: windows-latest
@@ -259,21 +332,36 @@ jobs:
         run: rustup toolchain install --profile minimal
       - name: Build Windows debug bundle
         working-directory: app
-        run: flutter build windows --debug
+        run: |
+          flutter build windows --debug 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/build.log"
+          if ($LASTEXITCODE -ne 0) {
+            $issues = @(Select-String -Path "$env:RUNNER_TEMP/build.log" -Pattern 'error|exception|failed|^e: ' | Select-Object -First 12 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(160, $_.Line.Length)) })
+            if (-not $issues) { $issues = @(Get-Content "$env:RUNNER_TEMP/build.log" -Tail 10 | ForEach-Object { $_.Substring(0, [Math]::Min(160, $_.Length)) }) }
+            $joined = ($issues | ForEach-Object { $_ -replace '%','%25' }) -join '%0A'
+            "::error::$joined"
+            exit $LASTEXITCODE
+          }
       - name: Compile unsigned Windows debug installer
         shell: pwsh
         run: |
           choco install innosetup --yes --no-progress
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $payload = Join-Path $env:RUNNER_TEMP 'beam-payload'
           $result = Join-Path $env:RUNNER_TEMP 'beam-installer'
           New-Item -ItemType Directory -Path $payload, $result -Force | Out-Null
           Copy-Item -Path 'app/build/windows/x64/runner/Debug/*' -Destination $payload -Recurse
           Copy-Item -LiteralPath 'app/assets/packaging/logo.ico' -Destination $payload
           Copy-Item -Path 'support/build/windows/x64/*' -Destination $payload -Recurse
+          if ($LASTEXITCODE -ne 0) { Write-Output "::error::choco install innosetup failed (exit $LASTEXITCODE)"; exit $LASTEXITCODE }
           $compiler = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6/ISCC.exe'
-          & $compiler "/DPayloadDir=$payload" "/DResultDir=$result" /DSkipSignTool 'support/scripts/compile_windows_exe-inno.iss'
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $isccLog = Join-Path $env:RUNNER_TEMP 'iscc.log'
+          & $compiler "/DPayloadDir=$payload" "/DResultDir=$result" /DSkipSignTool 'support/scripts/compile_windows_exe-inno.iss' 2>&1 | Tee-Object -FilePath $isccLog
+          if ($LASTEXITCODE -ne 0) {
+            $issues = @(Select-String -Path $isccLog -Pattern 'error|fatal|expected' | Select-Object -First 12 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(160, $_.Line.Length)) })
+            if (-not $issues) { $issues = @(Get-Content $isccLog | Select-Object -Last 12 | ForEach-Object { $_.Substring(0, [Math]::Min(160, $_.Length)) }) }
+            $joined = ($issues | ForEach-Object { $_ -replace '%', '%25' }) -join '%0A'
+            Write-Output "::error::ISCC failed: $joined"
+            exit $LASTEXITCODE
+          }
           Copy-Item -LiteralPath (Join-Path $result 'beam.exe') -Destination 'app/build/beam-windows-debug-installer.exe'
       - name: Upload unsigned Windows debug installer
         uses: actions/upload-artifact@v6
@@ -320,7 +408,15 @@ jobs:
       - name: Build Android debug APK
         if: matrix.platform == 'android'
         working-directory: app
-        run: flutter build apk --debug --target-platform android-arm64
+        run: |
+          flutter build apk --debug --target-platform android-arm64 2>&1 | tee "$RUNNER_TEMP/build.log" || {
+            issues=$(grep -iE 'error|exception|failed|what went wrong|^e: ' "$RUNNER_TEMP/build.log" | head -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/build.log" | cut -c1-160); fi
+            joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
+            echo "::error::${joined}"
+            exit 1
+          }
+        shell: bash
       - name: Upload Android debug APK
         if: matrix.platform == 'android'
         uses: actions/upload-artifact@v6
@@ -339,8 +435,15 @@ jobs:
         if: matrix.platform == 'ios'
         working-directory: app
         run: |
-          flutter build ios --debug --no-codesign
+          flutter build ios --debug --no-codesign 2>&1 | tee "$RUNNER_TEMP/build.log" || {
+            issues=$(grep -iE 'error|exception|failed|^e: ' "$RUNNER_TEMP/build.log" | head -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/build.log" | cut -c1-160); fi
+            joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
+            echo "::error::${joined}"
+            exit 1
+          }
           ditto -c -k --keepParent build/ios/iphoneos/Runner.app build/beam-ios-debug.zip
+        shell: bash
       - name: Upload unsigned iOS debug app
         if: matrix.platform == 'ios'
         uses: actions/upload-artifact@v6

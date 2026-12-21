@@ -11,13 +11,13 @@ class SecurityScopedResourceManager {
             var isStale = false
             let url = try URL(resolvingBookmarkData: bookmark, options: .withoutUI, relativeTo: nil, bookmarkDataIsStale: &isStale)
             
+            // Share Extension bookmarks are minimal bookmarks inside an app group, while
+            // destination-folder bookmarks are security-scoped. Track scope starts so
+            // stopAccessing() balances them one-to-one, and still return minimal-bookmark URLs.
             if url.startAccessingSecurityScopedResource() {
                 openResources[url] = bookmark
-                return url
-            } else {
-                print("Failed to start accessing security-scoped resource: \(url)")
-                return nil
             }
+            return url
         } catch {
             print("Failed to resolve security-scoped bookmark: \(error)")
             return nil

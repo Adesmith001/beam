@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:localsend_app/model/beam_duplicate_finder.dart';
 import 'package:localsend_app/model/beam_file_index.dart';
+import 'package:localsend_app/model/beam_file_operations.dart';
 import 'package:localsend_app/model/beam_file_source.dart';
 import 'package:localsend_app/model/cross_file.dart';
 
@@ -54,6 +55,40 @@ void main() {
     expect(result.cancelled, isTrue);
     expect(result.groups, isEmpty);
   });
+
+  test('deleteCopies only deletes from sources implementing BeamFileOperations and reports freed bytes', () async {
+    final owned = _DeletableSource({'good': 10, 'broken': 10});
+    final readOnly = _Source({
+      'saf-copy': [1],
+    });
+    final finder = BeamDuplicateFinder({'app': owned, 'saf': readOnly});
+
+    final items = [
+      BeamIndexedFile(
+        sourceId: 'app',
+        sourceLabel: 'Beam',
+        entry: const BeamFileEntry(id: 'good', name: 'good.bin', isDirectory: false, size: 10),
+      ),
+      BeamIndexedFile(
+        sourceId: 'app',
+        sourceLabel: 'Beam',
+        entry: const BeamFileEntry(id: 'broken', name: 'broken.bin', isDirectory: false, size: 10),
+      ),
+      BeamIndexedFile(
+        sourceId: 'saf',
+        sourceLabel: 'SAF',
+        entry: const BeamFileEntry(id: 'saf-copy', name: 'copy.bin', isDirectory: false, size: 10),
+      ),
+    ];
+
+    final result = await finder.deleteCopies(items);
+    expect(result.deletedCount, 1);
+    expect(result.deletedBytes, 10);
+    expect(result.failedCount, 2);
+    expect(owned.deleted, ['good']);
+    expect(owned.contents.containsKey('good'), isFalse);
+    expect(owned.contents.containsKey('broken'), isTrue);
+  });
 }
 
 BeamIndexedFile _file(String id, int? size) => BeamIndexedFile(
@@ -83,4 +118,42 @@ class _Source implements BeamFileSource {
 
   @override
   Future<CrossFile> prepareSend(BeamFileEntry entry) => throw UnimplementedError();
+}
+
+class _DeletableSource implements BeamFileSource, BeamFileOperations {
+  final Map<String, int> contents;
+  final List<String> deleted = [];
+
+  _DeletableSource(this.contents);
+
+  @override
+  Future<void> delete(BeamFileEntry entry) async {
+    if (entry.id == 'broken') throw const FileSystemException('Busy');
+    contents.remove(entry.id);
+    deleted.add(entry.id);
+  }
+
+  @override
+  Future<List<BeamFileEntry>> list({String? directoryId}) async => const [];
+
+  @override
+  Stream<List<int>> openRead(BeamFileEntry entry) => const Stream.empty();
+
+  @override
+  Future<CrossFile> prepareSend(BeamFileEntry entry) => throw UnimplementedError();
+
+  @override
+  Future<void> createFolder(String? directoryId, String name) => throw UnimplementedError();
+
+  @override
+  Future<void> rename(BeamFileEntry entry, String name) => throw UnimplementedError();
+
+  @override
+  Future<void> copyInto(BeamFileEntry entry, String? directoryId) => throw UnimplementedError();
+
+  @override
+  Future<void> moveInto(BeamFileEntry entry, String? directoryId) => throw UnimplementedError();
+
+  @override
+  Future<String> openPath(BeamFileEntry entry) => throw UnimplementedError();
 }

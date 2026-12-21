@@ -20,6 +20,10 @@ Future<BeamFileSource?> pickAndroidBeamFolder() async {
   return tree == null ? null : _AndroidBeamFileSource(rootDirectoryId: tree);
 }
 
+/// Opens the system folder picker for a writable, persisted SAF tree and returns
+/// its pure `content://.../tree/...` URI (suitable as a receive destination).
+Future<String?> pickAndroidBeamTreeUri() => _channel.invokeMethod<String>('pickBeamFolder');
+
 enum AndroidBeamMediaKind { photos, videos, audio }
 
 enum AndroidBeamMediaAccess { denied, partial, full }

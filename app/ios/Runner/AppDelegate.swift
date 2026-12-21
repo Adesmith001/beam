@@ -4,6 +4,21 @@ import Flutter
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private let beamFileSources = BeamFileSources()
+  private static var pendingBeamLinks = [String]()
+  private static var beamLinkChannel: FlutterMethodChannel?
+
+  override func application(
+    _ application: UIApplication,
+    open url: URL,
+    options: [UIApplication.OpenURLOptionsKey: Any]
+  ) -> Bool {
+    if url.scheme?.lowercased() == "beam" {
+      AppDelegate.pendingBeamLinks.append(url.absoluteString)
+      AppDelegate.beamLinkChannel?.invokeMethod("onBeamLinks", arguments: [url.absoluteString])
+      return true
+    }
+    return super.application(application, open: url, options: options)
+  }
 
   override func application(
     _ application: UIApplication,
@@ -21,6 +36,10 @@ import Flutter
         switch call.method {
         case "isReduceMotionEnabled":
           result(UIAccessibility.isReduceMotionEnabled)
+        case "getPendingBeamLinks":
+          let links = AppDelegate.pendingBeamLinks
+          AppDelegate.pendingBeamLinks.removeAll()
+          result(links)
         case "availableReceiveBytes":
           guard let arguments = call.arguments as? [String: Any],
                 let path = arguments["path"] as? String else {
@@ -44,6 +63,7 @@ import Flutter
           result(FlutterMethodNotImplemented)
         }
     }
+    AppDelegate.beamLinkChannel = channel
     beamFileSources.register(with: engineBridge.applicationRegistrar.messenger())
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
   }
