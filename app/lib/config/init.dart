@@ -32,6 +32,7 @@ import 'package:localsend_app/provider/version_provider.dart';
 import 'package:localsend_app/provider/whats_new_provider.dart';
 import 'package:localsend_app/provider/window_dimensions_provider.dart';
 import 'package:localsend_app/util/changelog.dart';
+import 'package:localsend_app/util/beam_deep_link.dart';
 import 'package:localsend_app/util/i18n.dart';
 import 'package:localsend_app/util/native/android_beam_file_source.dart';
 import 'package:localsend_app/util/native/autostart_helper.dart';
@@ -216,6 +217,7 @@ Future<RefenaContainer> preInit(List<String> args) async {
             discoveryTimeout: settings.discoveryTimeout,
             serverRunning: true,
             download: false,
+            discoverable: settings.discoverable,
           ),
         ),
       );
@@ -275,6 +277,9 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
   }
 
   if (appStart) {
+    if (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) {
+      initBeamInvitationDeepLinks(context);
+    }
     if (defaultTargetPlatform == TargetPlatform.macOS) {
       // handle dropped files
       pendingFilesStream.listen((files) async {
@@ -287,10 +292,21 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
 
       // handle dropped strings
       pendingStringsStream.listen((pendingStrings) {
+        final links = pendingStrings.where(isBeamInvitationUrl).toList();
         for (final string in pendingStrings) {
-          ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: string));
+          if (!isBeamInvitationUrl(string)) {
+            ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: string));
+          }
         }
-        ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+        if (links.length != pendingStrings.length) {
+          ref.redux(homePageControllerProvider).dispatch(ChangeTabAction(HomeTab.send));
+        }
+        if (links.isNotEmpty) {
+          final navigatorContext = ref.read(navigationProvider).key.currentContext;
+          if (navigatorContext != null) {
+            unawaited(handleBeamDeepLinks(links, navigatorContext));
+          }
+        }
       });
 
       await setupMethodCallHandler();
@@ -380,14 +396,20 @@ class _HandleShareIntentAction extends AsyncGlobalAction {
   @override
   Future<void> reduce() async {
     final message = payload.content;
-    if (message != null && message.trim().isNotEmpty) {
+    final attachments = payload.attachments?.where((a) => a != null).cast<SharedAttachment>().toList() ?? <SharedAttachment>[];
+    if (message != null && isBeamInvitationUrl(message)) {
+      final navigatorContext = ref.read(navigationProvider).key.currentContext;
+      if (navigatorContext != null) {
+        await handleBeamDeepLinks([message], navigatorContext);
+      }
+    } else if (message != null && message.trim().isNotEmpty) {
       ref.redux(selectedSendingFilesProvider).dispatch(AddMessageAction(message: message));
     }
     await ref
         .redux(selectedSendingFilesProvider)
         .dispatchAsyncTakeResult(
           AddFilesBestEffortAction(
-            files: payload.attachments?.where((a) => a != null).cast<SharedAttachment>() ?? <SharedAttachment>[],
+            files: attachments,
             converter: CrossFileConverters.convertSharedAttachment,
             onError: onError,
           ),
