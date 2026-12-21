@@ -60,7 +60,8 @@ internal fun safChildDocumentsUri(uri: Uri): Uri {
     return if (segments.size >= 2 && segments[0] == "tree") {
         DocumentsContract.buildChildDocumentsUriUsingTree(uri, segments.getOrNull(3) ?: segments[1])
     } else {
-        DocumentsContract.buildChildDocumentsUri(uri, safDocumentIdOf(uri))
+        val authority = uri.authority ?: throw IllegalArgumentException("Missing authority")
+        DocumentsContract.buildChildDocumentsUri(authority, safDocumentIdOf(uri))
     }
 }
 
