@@ -245,7 +245,8 @@ async fn test_web_page() {
     let response = client.get(&base_url).send().await.unwrap();
     assert_eq!(response.status().as_u16(), 200);
     let body = response.text().await.unwrap();
-    assert!(body.contains("LocalSend"));
+    assert!(body.contains("Beam"));
+    assert!(!body.contains("LocalSend"));
     assert!(body.contains("prepare-download"));
 
     let response = client
@@ -332,8 +333,12 @@ async fn test_upload_page() {
     let response = client.get(&base_url).send().await.unwrap();
     assert_eq!(response.status().as_u16(), 200);
     let body = response.text().await.unwrap();
-    assert!(body.contains("LocalSend"));
+    assert!(body.contains("Beam"));
+    assert!(!body.contains("LocalSend"));
     assert!(body.contains("prepare-upload"));
+    // Folder uploads from browsers are supported via directory picker and entry traversal.
+    assert!(body.contains("webkitdirectory"));
+    assert!(body.contains("webkitGetAsEntry"));
     // The download page is not served without web download.
     assert!(!body.contains("prepare-download"));
 
