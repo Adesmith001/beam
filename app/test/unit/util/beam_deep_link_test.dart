@@ -11,7 +11,8 @@ void main() {
     expect(isBeamInvitationUrl(_validLink(token: '00000000-0000-4000-8000-000000000001')), isTrue);
     expect(isBeamInvitationUrl('  ${_validLink(token: '00000000-0000-4000-8000-000000000001')}  '), isTrue);
 
-    expect(isBeamInvitationUrl('beam://connect/1?host=127.0.0.1&port=53317&peer=${List.filled(64, 'A').join()}&token=00000000-0000-4000-8000-000000000001'), isFalse);
+    final invalidLink = 'beam://connect/1?host=127.0.0.1&port=53317&peer=${List.filled(64, 'A').join()}&token=00000000-0000-4000-8000-000000000001';
+    expect(isBeamInvitationUrl(invalidLink), isFalse);
     expect(isBeamInvitationUrl('beam://chat/hello'), isFalse);
     expect(isBeamInvitationUrl('https://example.com'), isFalse);
     expect(isBeamInvitationUrl('just some chat text'), isFalse);

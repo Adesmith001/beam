@@ -40,7 +40,8 @@ jobs:
         run: rm -rf lib/gen
       - name: Check format (app)
         working-directory: app
-        run: dart format --set-exit-if-changed lib test
+        run: |
+          dart format --set-exit-if-changed lib test 2>&1 | tee "$RUNNER_TEMP/format.log" || { sed 's/^/::error::/' "$RUNNER_TEMP/format.log"; exit 1; }
 
   test:
     runs-on: ubuntu-latest
@@ -61,16 +62,34 @@ jobs:
         run: flutter pub get
       - name: Analyze (app)
         working-directory: app
-        run: flutter analyze
+        run: |
+          flutter analyze 2>&1 | tee "$RUNNER_TEMP/analyze.log" || {
+            issues=$(grep '•' "$RUNNER_TEMP/analyze.log" | sed 's/^ *//' | head -n 60 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/analyze.log"); fi
+            printf '%s\n' "$issues" | sed 's/^/::error::/'
+            exit 1
+          }
       - name: Test (app)
         working-directory: app
-        run: flutter test
+        run: |
+          flutter test 2>&1 | tee "$RUNNER_TEMP/test.log" || {
+            issues=$(grep -E '\[E\]|Expected:|Actual:|Which:|Error:' "$RUNNER_TEMP/test.log" | tail -n 60 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/test.log"); fi
+            printf '%s\n' "$issues" | sed 's/^/::error::/'
+            exit 1
+          }
       - name: Dependencies (localsend_isolates)
         working-directory: packages/localsend_isolates
         run: flutter pub get
       - name: Test (localsend_isolates)
         working-directory: packages/localsend_isolates
-        run: flutter test
+        run: |
+          flutter test 2>&1 | tee "$RUNNER_TEMP/isolates-test.log" || {
+            issues=$(grep -E '\[E\]|Expected:|Actual:|Which:|Error:' "$RUNNER_TEMP/isolates-test.log" | tail -n 60 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/isolates-test.log"); fi
+            printf '%s\n' "$issues" | sed 's/^/::error::/'
+            exit 1
+          }
 
   rust:
     runs-on: ubuntu-latest
@@ -211,7 +230,13 @@ jobs:
         run: rustup toolchain install --profile minimal
       - name: Build Linux debug bundle
         working-directory: app
-        run: flutter build linux --debug
+        run: |
+          flutter build linux --debug 2>&1 | tee "$RUNNER_TEMP/build.log" || {
+            issues=$(grep -E 'Error:|error:|Exception|FAILED' "$RUNNER_TEMP/build.log" | tail -n 60 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/build.log"); fi
+            printf '%s\n' "$issues" | sed 's/^/::error::/'
+            exit 1
+          }
       - name: Archive Linux debug bundle
         working-directory: app
         run: tar -C build/linux/x64/debug/bundle -czf build/beam-linux-debug.tar.gz .
@@ -239,7 +264,13 @@ jobs:
         run: flutter build macos --debug --config-only
       - name: Build macOS app and share extension without signing
         working-directory: app
-        run: xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Debug -derivedDataPath build/macos_ci CODE_SIGNING_ALLOWED=NO build
+        run: |
+          xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Debug -derivedDataPath build/macos_ci CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" || {
+            issues=$(grep -E 'error:|fatal' "$RUNNER_TEMP/xcodebuild.log" | tail -n 60 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/xcodebuild.log"); fi
+            printf '%s\n' "$issues" | sed 's/^/::error::/'
+            exit 1
+          }
 
   windows-build:
     name: Windows debug build
@@ -259,7 +290,14 @@ jobs:
         run: rustup toolchain install --profile minimal
       - name: Build Windows debug bundle
         working-directory: app
-        run: flutter build windows --debug
+        run: |
+          flutter build windows --debug 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/build.log"
+          if ($LASTEXITCODE -ne 0) {
+            $issues = @(Select-String -Path "$env:RUNNER_TEMP/build.log" -Pattern 'Error:|error:|Exception' | Select-Object -Last 60 | ForEach-Object { $_.Line })
+            if (-not $issues) { $issues = @(Get-Content "$env:RUNNER_TEMP/build.log" -Tail 40) }
+            $issues | ForEach-Object { "::error::$_" }
+            exit $LASTEXITCODE
+          }
       - name: Compile unsigned Windows debug installer
         shell: pwsh
         run: |
@@ -320,7 +358,13 @@ jobs:
       - name: Build Android debug APK
         if: matrix.platform == 'android'
         working-directory: app
-        run: flutter build apk --debug --target-platform android-arm64
+        run: |
+          flutter build apk --debug --target-platform android-arm64 2>&1 | tee "$RUNNER_TEMP/build.log" || {
+            issues=$(grep -E 'Error:|error:|Exception|FAILED|What went wrong' "$RUNNER_TEMP/build.log" | tail -n 60 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/build.log"); fi
+            printf '%s\n' "$issues" | sed 's/^/::error::/'
+            exit 1
+          }
       - name: Upload Android debug APK
         if: matrix.platform == 'android'
         uses: actions/upload-artifact@v6
@@ -339,7 +383,12 @@ jobs:
         if: matrix.platform == 'ios'
         working-directory: app
         run: |
-          flutter build ios --debug --no-codesign
+          flutter build ios --debug --no-codesign 2>&1 | tee "$RUNNER_TEMP/build.log" || {
+            issues=$(grep -E 'Error:|error:|Exception|FAILED' "$RUNNER_TEMP/build.log" | tail -n 60 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/build.log"); fi
+            printf '%s\n' "$issues" | sed 's/^/::error::/'
+            exit 1
+          }
           ditto -c -k --keepParent build/ios/iphoneos/Runner.app build/beam-ios-debug.zip
       - name: Upload unsigned iOS debug app
         if: matrix.platform == 'ios'

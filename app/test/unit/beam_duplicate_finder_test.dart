@@ -64,9 +64,21 @@ void main() {
     final finder = BeamDuplicateFinder({'app': owned, 'saf': readOnly});
 
     final items = [
-      BeamIndexedFile(sourceId: 'app', sourceLabel: 'Beam', entry: const BeamFileEntry(id: 'good', name: 'good.bin', isDirectory: false, size: 10)),
-      BeamIndexedFile(sourceId: 'app', sourceLabel: 'Beam', entry: const BeamFileEntry(id: 'broken', name: 'broken.bin', isDirectory: false, size: 10)),
-      BeamIndexedFile(sourceId: 'saf', sourceLabel: 'SAF', entry: const BeamFileEntry(id: 'saf-copy', name: 'copy.bin', isDirectory: false, size: 10)),
+      BeamIndexedFile(
+        sourceId: 'app',
+        sourceLabel: 'Beam',
+        entry: const BeamFileEntry(id: 'good', name: 'good.bin', isDirectory: false, size: 10),
+      ),
+      BeamIndexedFile(
+        sourceId: 'app',
+        sourceLabel: 'Beam',
+        entry: const BeamFileEntry(id: 'broken', name: 'broken.bin', isDirectory: false, size: 10),
+      ),
+      BeamIndexedFile(
+        sourceId: 'saf',
+        sourceLabel: 'SAF',
+        entry: const BeamFileEntry(id: 'saf-copy', name: 'copy.bin', isDirectory: false, size: 10),
+      ),
     ];
 
     final result = await finder.deleteCopies(items);
