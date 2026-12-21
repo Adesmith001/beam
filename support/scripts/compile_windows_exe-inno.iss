@@ -12,7 +12,7 @@
 #endif
 
 #define MyAppName "Beam"
-#define MyAppVersion "1.19.1"
+#define MyAppVersion "1.0.0"
 #define MyAppPublisher "Beam"
 #define MyAppURL "https://github.com/Adesmith001/beam"
 #define MyAppExeName "localsend_app.exe"
@@ -21,7 +21,7 @@
 [Setup]
 ; NOTE: The value of AppId uniquely identifies this application. Do not use the same AppId value in installers for other applications.
 ; (To generate a new GUID, click Tools | Generate GUID inside the IDE.)
-AppId={{1C728745-86B0-47F9-9610-40E4CD4A988B}
+AppId={{E094DBE0-90C3-4533-BCDA-9C21ACBFE573}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 ;AppVerName={#MyAppName} {#MyAppVersion}
@@ -94,6 +94,12 @@ Source: "{#PayloadDir}\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recu
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}";
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
+
+[Registry]
+Root: HKA; Subkey: "Software\Classes\beam"; ValueType: string; ValueName: ""; ValueData: "URL:Beam Invitation Protocol"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\beam"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\beam\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\beam\shell\open\command"; ValueType: string; ValueName: ""; ValueData: '"{app}\{#MyAppExeName}" "%1"'; Flags: uninsdeletekey
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

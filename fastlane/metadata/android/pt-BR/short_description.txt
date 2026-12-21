@@ -1,1 +1,1 @@
-Solução de compartilhamento de arquivos por WiFi multi-plataforma.
+Compartilhe arquivos com dispositivos próximos pela rede local.

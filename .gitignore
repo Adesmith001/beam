@@ -26,3 +26,6 @@
 # Original local checkout used for the Beam import
 /localsend/
 /build/
+
+# Python bytecode from support/scripts tests
+__pycache__/
