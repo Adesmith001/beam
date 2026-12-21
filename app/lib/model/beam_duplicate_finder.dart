@@ -66,7 +66,7 @@ class BeamDuplicateFinder {
       final identity = '${file.sourceId}\u0000${file.entry.id}';
       if (!done.add(identity)) continue;
       final source = sources[file.sourceId];
-      if (file.entry.isDirectory || !file.entry.isAvailable || source is! BeamFileOperations) {
+      if (source == null || file.entry.isDirectory || !file.entry.isAvailable || source is! BeamFileOperations) {
         failedCount++;
         continue;
       }

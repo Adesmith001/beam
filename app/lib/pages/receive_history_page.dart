@@ -73,8 +73,8 @@ class ReceiveHistoryPage extends StatelessWidget {
       body: ResponsiveListView(
         padding: const EdgeInsets.symmetric(vertical: 20),
         children: [
-          ...?widget.header,
-          if (widget.header != null && widget.header!.isNotEmpty) ...[
+          ...?header,
+          if (header != null && header!.isNotEmpty) ...[
             const SizedBox(height: 12),
             if (entries.isNotEmpty)
               Padding(
@@ -129,7 +129,7 @@ class ReceiveHistoryPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          if (entries.isEmpty && (widget.header == null || widget.header!.isEmpty))
+          if (entries.isEmpty && (header == null || header!.isEmpty))
             Padding(
               padding: const EdgeInsets.only(top: 100),
               child: Center(child: Text(t.receiveHistoryPage.empty, style: Theme.of(context).textTheme.headlineMedium)),

@@ -67,7 +67,7 @@ bool _handlingLinks = false;
 /// Both copies arrive within milliseconds, so a short window drops the
 /// duplicate while still allowing the user to reopen the same link after
 /// cancelling the confirmation dialog.
-final Map<String, int> _recentlyHandled = {};
+final Map<String, DateTime> _recentlyHandled = {};
 const _duplicateWindow = Duration(seconds: 10);
 
 /// Confirms intent with the user before redeeming the one-time invitation token,

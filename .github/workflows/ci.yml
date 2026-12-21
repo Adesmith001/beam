@@ -41,7 +41,11 @@ jobs:
       - name: Check format (app)
         working-directory: app
         run: |
-          dart format --set-exit-if-changed lib test 2>&1 | tee "$RUNNER_TEMP/format.log" || { sed 's/^/::error::/' "$RUNNER_TEMP/format.log"; exit 1; }
+          dart format lib test > /dev/null || true
+          if ! git diff --quiet -- lib test; then
+            git diff --no-color -- lib test | head -n 80 | sed 's/^/::error::FORMAT /'
+            exit 1
+          fi
 
         shell: bash
   test:

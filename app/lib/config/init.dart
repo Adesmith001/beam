@@ -277,7 +277,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
   }
 
   if (appStart) {
-    if (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS) {
+    if (context.mounted && (defaultTargetPlatform == TargetPlatform.android || defaultTargetPlatform == TargetPlatform.iOS)) {
       initBeamInvitationDeepLinks(context);
     }
     if (defaultTargetPlatform == TargetPlatform.macOS) {
@@ -303,7 +303,7 @@ Future<void> postInit(BuildContext context, Ref ref, bool appStart) async {
         }
         if (links.isNotEmpty) {
           final navigatorContext = ref.read(navigationProvider).key.currentContext;
-          if (navigatorContext != null) {
+          if (navigatorContext != null && navigatorContext.mounted) {
             unawaited(handleBeamDeepLinks(links, navigatorContext));
           }
         }

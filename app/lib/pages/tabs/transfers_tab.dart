@@ -101,7 +101,12 @@ class TransfersTab extends StatelessWidget {
                 children: [
                   Text('${_historyStatus(entry.status)} · ${t.general.files}: ${entry.fileCount} · ${entry.totalBytes.asReadableFileSize}'),
                   if (entry.errorMessage != null)
-                    Text(entry.errorMessage!, maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(color: Theme.of(context).colorScheme.error)),
+                    Text(
+                      entry.errorMessage!,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(color: Theme.of(context).colorScheme.error),
+                    ),
                 ],
               ),
               onTap: () => _showHistoryDetails(context, entry),
