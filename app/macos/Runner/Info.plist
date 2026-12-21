@@ -116,9 +116,24 @@
     <string>The app uses the local network to find and connect to nearby devices.</string>
     <key>NSBonjourServices</key>
     <array>
+        <string>_beam._tcp</string>
         <string>_http._tcp</string>
         <string>_bonjour._tcp</string>
         <string>_lnp._tcp.</string>
+    </array>
+
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLName</key>
+            <string>com.adesmith001.beam</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>beam</string>
+            </array>
+        </dict>
     </array>
 
     <key>CFBundleDocumentTypes</key>

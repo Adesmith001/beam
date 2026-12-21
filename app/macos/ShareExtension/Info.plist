@@ -10,8 +10,10 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>CFBundleIconFile</key>
 	<string>icon</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(FLUTTER_BUILD_NAME)</string>
 	<key>CFBundleDisplayName</key>
-	<string>LocalSend</string>
+	<string>Beam</string>
 	<key>NSExtension</key>
 	<dict>
 		<key>NSExtensionAttributes</key>
