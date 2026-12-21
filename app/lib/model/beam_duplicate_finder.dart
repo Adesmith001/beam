@@ -66,13 +66,12 @@ class BeamDuplicateFinder {
       final identity = '${file.sourceId}\u0000${file.entry.id}';
       if (!done.add(identity)) continue;
       final source = sources[file.sourceId];
-      final BeamFileOperations? deletable = source is BeamFileOperations ? source : null;
-      if (deletable == null || file.entry.isDirectory || !file.entry.isAvailable) {
+      if (source == null || file.entry.isDirectory || !file.entry.isAvailable || source is! BeamFileOperations) {
         failedCount++;
         continue;
       }
       try {
-        await deletable.delete(file.entry);
+        await (source as BeamFileOperations).delete(file.entry);
         deleted.add(file);
       } catch (_) {
         failedCount++;
