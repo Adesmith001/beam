@@ -45,11 +45,22 @@ jobs:
           git checkout -- lib/gen || true
           if ! git diff --quiet -- lib test; then
             git diff --no-color --stat -- lib test | sed 's/^/::error::FORMAT /'
-            git diff --no-color -U0 -- lib test | grep -E '^(@@|\+[^+]|-[^-])' | head -n 8 | sed 's/^/::error::FORMAT /'
+            mkdir -p "$RUNNER_TEMP/fmtout"
+             git diff --name-only --relative -- lib test | while IFS= read -r f; do
+              mkdir -p "$RUNNER_TEMP/fmtout/$(dirname "$f")"
+              cp "$f" "$RUNNER_TEMP/fmtout/$f"
+            done
             exit 1
           fi
 
         shell: bash
+      - name: Upload dart format output
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: dart-format-output
+          path: ${{ runner.temp }}/fmtout
+          if-no-files-found: ignore
   test:
     runs-on: ubuntu-latest
 
@@ -245,7 +256,7 @@ jobs:
         working-directory: app
         run: |
           flutter build linux --debug 2>&1 | tee "$RUNNER_TEMP/build.log" || {
-            issues=$(grep -iE 'error|exception|failed' "$RUNNER_TEMP/build.log" | tail -n 12 | cut -c1-160 || true)
+            issues=$(grep -iE 'error|exception|failed|^e: ' "$RUNNER_TEMP/build.log" | head -n 12 | cut -c1-160 || true)
             if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/build.log" | cut -c1-160); fi
             joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
             echo "::error::${joined}"
@@ -281,7 +292,7 @@ jobs:
         working-directory: app
         run: |
           xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Debug -derivedDataPath build/macos_ci CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" || {
-            issues=$(grep -iE 'error|exception|failed|fatal' "$RUNNER_TEMP/xcodebuild.log" | tail -n 12 | cut -c1-160 || true)
+            issues=$(grep -iE 'error:|exception|failed|^e: |fatal' "$RUNNER_TEMP/xcodebuild.log" | head -n 12 | cut -c1-160 || true)
             if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/xcodebuild.log" | cut -c1-160); fi
             joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
             echo "::error::${joined}"
@@ -310,7 +321,7 @@ jobs:
         run: |
           flutter build windows --debug 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/build.log"
           if ($LASTEXITCODE -ne 0) {
-            $issues = @(Select-String -Path "$env:RUNNER_TEMP/build.log" -Pattern 'Error:|error:|Exception|failed' | Select-Object -Last 12 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(160, $_.Line.Length)) })
+            $issues = @(Select-String -Path "$env:RUNNER_TEMP/build.log" -Pattern 'error|exception|failed|^e: ' | Select-Object -First 12 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(160, $_.Line.Length)) })
             if (-not $issues) { $issues = @(Get-Content "$env:RUNNER_TEMP/build.log" -Tail 10 | ForEach-Object { $_.Substring(0, [Math]::Min(160, $_.Length)) }) }
             $joined = ($issues | ForEach-Object { $_ -replace '%','%25' }) -join '%0A'
             "::error::$joined"
@@ -378,7 +389,7 @@ jobs:
         working-directory: app
         run: |
           flutter build apk --debug --target-platform android-arm64 2>&1 | tee "$RUNNER_TEMP/build.log" || {
-            issues=$(grep -iE 'error|exception|failed|what went wrong' "$RUNNER_TEMP/build.log" | tail -n 12 | cut -c1-160 || true)
+            issues=$(grep -iE 'error|exception|failed|what went wrong|^e: ' "$RUNNER_TEMP/build.log" | head -n 12 | cut -c1-160 || true)
             if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/build.log" | cut -c1-160); fi
             joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
             echo "::error::${joined}"
@@ -404,7 +415,7 @@ jobs:
         working-directory: app
         run: |
           flutter build ios --debug --no-codesign 2>&1 | tee "$RUNNER_TEMP/build.log" || {
-            issues=$(grep -iE 'error|exception|failed' "$RUNNER_TEMP/build.log" | tail -n 12 | cut -c1-160 || true)
+            issues=$(grep -iE 'error|exception|failed|^e: ' "$RUNNER_TEMP/build.log" | head -n 12 | cut -c1-160 || true)
             if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/build.log" | cut -c1-160); fi
             joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
             echo "::error::${joined}"

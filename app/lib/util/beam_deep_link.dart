@@ -167,11 +167,13 @@ Future<void> handleBeamDeepLinks(List<String> urls, BuildContext context) async 
 
         files = context.ref.read(selectedSendingFilesProvider);
         if (files.isNotEmpty) {
-          await context.ref.notifier(sendProvider).startSession(
-            target: device,
-            files: files,
-            background: false,
-          );
+          await context.ref
+              .notifier(sendProvider)
+              .startSession(
+                target: device,
+                files: files,
+                background: false,
+              );
         }
       } catch (_) {
         if (context.mounted) {
