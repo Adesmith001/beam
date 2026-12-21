@@ -44,8 +44,8 @@ jobs:
           dart format lib test > /dev/null || true
           git checkout -- lib/gen || true
           if ! git diff --quiet -- lib test; then
-            joined=$(git diff --no-color -- lib test | head -n 120 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
-            echo "::error::FORMAT CHANGES (${joined})"
+            git diff --no-color --stat -- lib test | sed 's/^/::error::FORMAT /'
+            git diff --no-color -U0 -- lib test | grep -E '^(@@|\+[^+]|-[^-])' | head -n 8 | sed 's/^/::error::FORMAT /'
             exit 1
           fi
 
@@ -71,8 +71,8 @@ jobs:
         working-directory: app
         run: |
           flutter analyze 2>&1 | tee "$RUNNER_TEMP/analyze.log" || {
-            issues=$(grep '•' "$RUNNER_TEMP/analyze.log" | sed 's/^ *//' | head -n 60 || true)
-            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/analyze.log"); fi
+            issues=$(grep '•' "$RUNNER_TEMP/analyze.log" | sed 's/^ *//' | head -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/analyze.log" | cut -c1-160); fi
             joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
             echo "::error::${joined}"
             exit 1
@@ -82,8 +82,8 @@ jobs:
         working-directory: app
         run: |
           flutter test 2>&1 | tee "$RUNNER_TEMP/test.log" || {
-            issues=$(grep -E '\[E\]|Expected:|Actual:|Which:|Error:' "$RUNNER_TEMP/test.log" | tail -n 60 || true)
-            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/test.log"); fi
+            issues=$(grep -E '\[E\]|Expected:|Actual:|Which:|Error:' "$RUNNER_TEMP/test.log" | tail -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/test.log" | cut -c1-160); fi
             joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
             echo "::error::${joined}"
             exit 1
@@ -96,8 +96,8 @@ jobs:
         working-directory: packages/localsend_isolates
         run: |
           flutter test 2>&1 | tee "$RUNNER_TEMP/isolates-test.log" || {
-            issues=$(grep -E '\[E\]|Expected:|Actual:|Which:|Error:' "$RUNNER_TEMP/isolates-test.log" | tail -n 60 || true)
-            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/isolates-test.log"); fi
+            issues=$(grep -E '\[E\]|Expected:|Actual:|Which:|Error:' "$RUNNER_TEMP/isolates-test.log" | tail -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/isolates-test.log" | cut -c1-160); fi
             joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
             echo "::error::${joined}"
             exit 1
@@ -245,8 +245,8 @@ jobs:
         working-directory: app
         run: |
           flutter build linux --debug 2>&1 | tee "$RUNNER_TEMP/build.log" || {
-            issues=$(grep -iE 'error|exception|failed' "$RUNNER_TEMP/build.log" | tail -n 60 || true)
-            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/build.log"); fi
+            issues=$(grep -iE 'error|exception|failed' "$RUNNER_TEMP/build.log" | tail -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/build.log" | cut -c1-160); fi
             joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
             echo "::error::${joined}"
             exit 1
@@ -281,8 +281,8 @@ jobs:
         working-directory: app
         run: |
           xcodebuild -workspace macos/Runner.xcworkspace -scheme Runner -configuration Debug -derivedDataPath build/macos_ci CODE_SIGNING_ALLOWED=NO build 2>&1 | tee "$RUNNER_TEMP/xcodebuild.log" || {
-            issues=$(grep -iE 'error|exception|failed|fatal' "$RUNNER_TEMP/xcodebuild.log" | tail -n 60 || true)
-            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/xcodebuild.log"); fi
+            issues=$(grep -iE 'error|exception|failed|fatal' "$RUNNER_TEMP/xcodebuild.log" | tail -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/xcodebuild.log" | cut -c1-160); fi
             joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
             echo "::error::${joined}"
             exit 1
@@ -310,8 +310,8 @@ jobs:
         run: |
           flutter build windows --debug 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/build.log"
           if ($LASTEXITCODE -ne 0) {
-            $issues = @(Select-String -Path "$env:RUNNER_TEMP/build.log" -Pattern 'Error:|error:|Exception|failed' | Select-Object -Last 60 | ForEach-Object { $_.Line })
-            if (-not $issues) { $issues = @(Get-Content "$env:RUNNER_TEMP/build.log" -Tail 80) }
+            $issues = @(Select-String -Path "$env:RUNNER_TEMP/build.log" -Pattern 'Error:|error:|Exception|failed' | Select-Object -Last 12 | ForEach-Object { $_.Line.Substring(0, [Math]::Min(160, $_.Line.Length)) })
+            if (-not $issues) { $issues = @(Get-Content "$env:RUNNER_TEMP/build.log" -Tail 10 | ForEach-Object { $_.Substring(0, [Math]::Min(160, $_.Length)) }) }
             $joined = ($issues | ForEach-Object { $_ -replace '%','%25' }) -join '%0A'
             "::error::$joined"
             exit $LASTEXITCODE
@@ -378,8 +378,8 @@ jobs:
         working-directory: app
         run: |
           flutter build apk --debug --target-platform android-arm64 2>&1 | tee "$RUNNER_TEMP/build.log" || {
-            issues=$(grep -iE 'error|exception|failed|what went wrong' "$RUNNER_TEMP/build.log" | tail -n 60 || true)
-            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/build.log"); fi
+            issues=$(grep -iE 'error|exception|failed|what went wrong' "$RUNNER_TEMP/build.log" | tail -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/build.log" | cut -c1-160); fi
             joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
             echo "::error::${joined}"
             exit 1
@@ -404,8 +404,8 @@ jobs:
         working-directory: app
         run: |
           flutter build ios --debug --no-codesign 2>&1 | tee "$RUNNER_TEMP/build.log" || {
-            issues=$(grep -iE 'error|exception|failed' "$RUNNER_TEMP/build.log" | tail -n 60 || true)
-            if [ -z "$issues" ]; then issues=$(tail -n 40 "$RUNNER_TEMP/build.log"); fi
+            issues=$(grep -iE 'error|exception|failed' "$RUNNER_TEMP/build.log" | tail -n 12 | cut -c1-160 || true)
+            if [ -z "$issues" ]; then issues=$(tail -n 10 "$RUNNER_TEMP/build.log" | cut -c1-160); fi
             joined=$(printf '%s\n' "$issues" | head -n 60 | sed -e 's/\r//g' -e 's/%/%25/g' -e 's/$/%0A/')
             echo "::error::${joined}"
             exit 1

@@ -73,7 +73,11 @@ String? sanitizeErrorMessage(String? message, Iterable<String?> paths) {
       clean = clean.replaceAll(path, '<file>');
     }
   }
-  clean = clean.replaceAll(RegExp(r'content://[^\s]+'), '<uri>').trim();
+  clean = clean.replaceAll(RegExp(r'content://[^\s]+'), '<uri>');
+  // Also redact absolute paths that were not known upfront (e.g. messages
+  // read back from storage): a slash that starts a path after whitespace or
+  // punctuation, never the slashes inside URLs ("://") or "HTTP/2"-style tokens.
+  clean = clean.replaceAll(RegExp(r'(?<![:\w/])/\S+'), '<path>');
   return clean.length > 300 ? clean.substring(0, 300) : clean;
 }
 
