@@ -43,6 +43,7 @@ jobs:
         run: |
           dart format --set-exit-if-changed lib test 2>&1 | tee "$RUNNER_TEMP/format.log" || { sed 's/^/::error::/' "$RUNNER_TEMP/format.log"; exit 1; }
 
+        shell: bash
   test:
     runs-on: ubuntu-latest
 
@@ -69,6 +70,7 @@ jobs:
             printf '%s\n' "$issues" | sed 's/^/::error::/'
             exit 1
           }
+        shell: bash
       - name: Test (app)
         working-directory: app
         run: |
@@ -78,6 +80,7 @@ jobs:
             printf '%s\n' "$issues" | sed 's/^/::error::/'
             exit 1
           }
+        shell: bash
       - name: Dependencies (localsend_isolates)
         working-directory: packages/localsend_isolates
         run: flutter pub get
@@ -91,6 +94,7 @@ jobs:
             exit 1
           }
 
+        shell: bash
   rust:
     runs-on: ubuntu-latest
 
@@ -237,6 +241,7 @@ jobs:
             printf '%s\n' "$issues" | sed 's/^/::error::/'
             exit 1
           }
+        shell: bash
       - name: Archive Linux debug bundle
         working-directory: app
         run: tar -C build/linux/x64/debug/bundle -czf build/beam-linux-debug.tar.gz .
@@ -272,6 +277,7 @@ jobs:
             exit 1
           }
 
+        shell: bash
   windows-build:
     name: Windows debug build
     runs-on: windows-latest
@@ -365,6 +371,7 @@ jobs:
             printf '%s\n' "$issues" | sed 's/^/::error::/'
             exit 1
           }
+        shell: bash
       - name: Upload Android debug APK
         if: matrix.platform == 'android'
         uses: actions/upload-artifact@v6
@@ -390,6 +397,7 @@ jobs:
             exit 1
           }
           ditto -c -k --keepParent build/ios/iphoneos/Runner.app build/beam-ios-debug.zip
+        shell: bash
       - name: Upload unsigned iOS debug app
         if: matrix.platform == 'ios'
         uses: actions/upload-artifact@v6
