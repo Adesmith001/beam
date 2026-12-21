@@ -102,14 +102,16 @@ void main() {
     final store = SendHistoryStore(preferences);
 
     for (var i = 0; i < SendHistoryStore.maxEntries + 5; i++) {
-      await store.record(SendHistoryEntry(
-        id: 'id-$i',
-        peer: 'Peer $i',
-        status: SessionStatus.finished,
-        fileCount: 1,
-        totalBytes: i,
-        finishedAt: i,
-      ));
+      await store.record(
+        SendHistoryEntry(
+          id: 'id-$i',
+          peer: 'Peer $i',
+          status: SessionStatus.finished,
+          fileCount: 1,
+          totalBytes: i,
+          finishedAt: i,
+        ),
+      );
     }
 
     var entries = store.read();
@@ -118,14 +120,16 @@ void main() {
     expect(entries.first.id, 'id-${SendHistoryStore.maxEntries + 4}');
     expect(entries.last.id, 'id-5');
 
-    await store.record(const SendHistoryEntry(
-      id: 'id-7',
-      peer: 'Peer 7 updated',
-      status: SessionStatus.canceledBySender,
-      fileCount: 3,
-      totalBytes: 42,
-      finishedAt: 99,
-    ));
+    await store.record(
+      const SendHistoryEntry(
+        id: 'id-7',
+        peer: 'Peer 7 updated',
+        status: SessionStatus.canceledBySender,
+        fileCount: 3,
+        totalBytes: 42,
+        finishedAt: 99,
+      ),
+    );
     entries = store.read();
     expect(entries, hasLength(SendHistoryStore.maxEntries));
     expect(entries.where((e) => e.id == 'id-7'), hasLength(1));
