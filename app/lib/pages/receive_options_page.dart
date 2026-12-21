@@ -3,9 +3,11 @@ import 'package:localsend_app/gen/strings.g.dart';
 import 'package:localsend_app/pages/receive_page.dart';
 import 'package:localsend_app/provider/network/server/server_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
+import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/file_type_ext.dart';
-import 'package:localsend_app/util/native/pick_directory_path.dart';
+import 'package:localsend_app/util/native/directories.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
+import 'package:localsend_app/util/native/receive_destination.dart';
 import 'package:localsend_app/widget/custom_checkbox.dart';
 import 'package:localsend_app/widget/custom_dropdown_button.dart';
 import 'package:localsend_app/widget/custom_icon_button.dart';
@@ -13,7 +15,6 @@ import 'package:localsend_app/widget/dialogs/file_name_input_dialog.dart';
 import 'package:localsend_app/widget/dialogs/quick_actions_dialog.dart';
 import 'package:localsend_app/widget/responsive_list_view.dart';
 import 'package:localsend_isolates/util/file_size_helper.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:refena_flutter/refena_flutter.dart';
 
 class ReceiveOptionsPage extends StatelessWidget {
@@ -48,13 +49,13 @@ class ReceiveOptionsPage extends StatelessWidget {
               children: [
                 Row(
                   children: [
-                    Text(t.receiveOptionsPage.destination, style: Theme.of(context).textTheme.titleLarge),
-                    if (checkPlatformWithFileSystem())
+                    Expanded(child: Text(t.receiveOptionsPage.destination, style: Theme.of(context).textTheme.titleLarge)),
+                    if (checkPlatformWithFolderSelect())
                       Padding(
                         padding: const EdgeInsets.only(left: 10),
                         child: CustomIconButton(
                           onPressed: () async {
-                            final directory = await pickDirectoryPath();
+                            final directory = await pickReceiveDestinationFolder();
                             if (directory != null) {
                               ref.notifier(serverProvider).setSessionDestinationDir(directory);
                             }
@@ -70,19 +71,40 @@ class ReceiveOptionsPage extends StatelessWidget {
                   style: Theme.of(context).textTheme.bodyMedium,
                 ),
                 const SizedBox(height: 5),
-                Text(checkPlatformWithFileSystem() ? receiveSession.destinationDirectory : t.receiveOptionsPage.appDirectory),
-                if (checkPlatform([TargetPlatform.android]))
+                Text(
+                  checkPlatformWithFolderSelect()
+                      ? describeReceiveDestination(receiveSession.destinationDirectory, t.receiveOptionsPage.appDirectory)
+                      : t.receiveOptionsPage.appDirectory,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                if (checkPlatform([TargetPlatform.android, TargetPlatform.iOS]) || checkPlatformIsDesktop())
                   Align(
                     alignment: Alignment.centerLeft,
-                    child: TextButton.icon(
-                      icon: const Icon(Icons.folder),
-                      label: Text(t.beam.appFiles),
-                      onPressed: () async {
-                        final directory = await getApplicationDocumentsDirectory();
-                        if (context.mounted && ref.read(serverProvider)?.session?.sessionId == receiveSession.sessionId) {
-                          ref.notifier(serverProvider).setSessionDestinationDir(directory.path);
-                        }
-                      },
+                    child: Wrap(
+                      spacing: 8,
+                      children: [
+                        TextButton.icon(
+                          icon: const Icon(Icons.folder),
+                          label: Text(t.beam.appFiles),
+                          onPressed: () async {
+                            final directory = await getBeamAppFilesDirectory();
+                            if (context.mounted && ref.read(serverProvider)?.session?.sessionId == receiveSession.sessionId) {
+                              ref.notifier(serverProvider).setSessionDestinationDir(directory.path);
+                            }
+                          },
+                        ),
+                        if (checkPlatformWithFolderSelect())
+                          TextButton(
+                            onPressed: () async {
+                              final defaultDir = ref.read(settingsProvider).destination ?? await getDefaultDestinationDirectory();
+                              if (context.mounted) {
+                                ref.notifier(serverProvider).setSessionDestinationDir(defaultDir);
+                              }
+                            },
+                            child: Text(t.settingsTab.receive.downloads),
+                          ),
+                      ],
                     ),
                   ),
                 if (checkPlatformWithGallery())
@@ -110,7 +132,7 @@ class ReceiveOptionsPage extends StatelessWidget {
                                 ),
                               );
                             }).toList(),
-                            onChanged: (b) => ref.notifier(serverProvider).setSessionSaveToGallery(b),
+                            onChanged: receiveSession.containsDirectories ? null : (b) => ref.notifier(serverProvider).setSessionSaveToGallery(b),
                           ),
                           if (receiveSession.containsDirectories && !receiveSession.saveToGallery) ...[
                             const SizedBox(width: 10),

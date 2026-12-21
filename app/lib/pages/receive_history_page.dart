@@ -42,8 +42,9 @@ enum _EntryOption {
 
 class ReceiveHistoryPage extends StatelessWidget {
   final bool embedded;
+  final List<Widget>? header;
 
-  const ReceiveHistoryPage({this.embedded = false, super.key});
+  const ReceiveHistoryPage({this.embedded = false, this.header, super.key});
 
   Future<void> _openFile(
     BuildContext context,
@@ -72,6 +73,17 @@ class ReceiveHistoryPage extends StatelessWidget {
       body: ResponsiveListView(
         padding: const EdgeInsets.symmetric(vertical: 20),
         children: [
+          ...?widget.header,
+          if (widget.header != null && widget.header!.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            if (entries.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
+                child: Text(t.receiveHistoryPage.title, style: Theme.of(context).textTheme.titleMedium),
+              ),
+            const Divider(height: 1),
+            const SizedBox(height: 8),
+          ],
           SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(
@@ -117,7 +129,7 @@ class ReceiveHistoryPage extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 20),
-          if (entries.isEmpty)
+          if (entries.isEmpty && (widget.header == null || widget.header!.isEmpty))
             Padding(
               padding: const EdgeInsets.only(top: 100),
               child: Center(child: Text(t.receiveHistoryPage.empty, style: Theme.of(context).textTheme.headlineMedium)),

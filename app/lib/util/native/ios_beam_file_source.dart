@@ -16,6 +16,17 @@ Future<BeamFileEntry?> pickIosBeamFolder({String? replacingId}) async {
   return folder == null ? null : _entry(folder);
 }
 
+/// Resolves a bookmarked folder id (from [pickIosBeamFolder]) or a previously
+/// saved receive folder path into a writable filesystem path, keeping the
+/// security-scoped grant active for receiving.
+Future<String> activateIosBeamReceiveFolder(String idOrPath) async {
+  final path = await _channel.invokeMethod<String>('activateReceiveFolder', idOrPath);
+  if (path == null || path.isEmpty) {
+    throw StateError('The selected folder is unavailable');
+  }
+  return path;
+}
+
 Future<({List<CrossFile> files, int failures})> pickIosBeamDocuments() => _pickFiles('pickDocuments');
 
 /// The system may download the user's explicit selection from iCloud.

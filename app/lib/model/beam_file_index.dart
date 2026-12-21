@@ -162,12 +162,36 @@ class BeamFileIndex {
     return _scan(++_generation, byId.values);
   }
 
-  Stream<BeamFileIndexProgress> _scan(int generation, Iterable<BeamFileIndexSource> configs) async* {
+  /// Scans the current sources while keeping previously indexed entries visible.
+  /// Once the scan completes, entries of successfully scanned sources that no
+  /// longer exist are removed; entries from unreachable sources are kept.
+  Stream<BeamFileIndexProgress> refreshIncremental(Iterable<BeamFileIndexSource> sources) {
+    final byId = {for (final source in sources) source.id: source};
+    return _scan(++_generation, byId.values, pruneSourceIds: byId.keys.toSet());
+  }
+
+  /// Removes deleted entries from the index, favorites and recents.
+  Future<void> removeEntries(Iterable<BeamIndexedFile> items) async {
+    final keys = items.map((item) => item._key).toSet();
+    for (final key in keys) {
+      _entries.remove(key);
+    }
+    _favoriteKeys.removeAll(keys);
+    _recentKeys.removeWhere(keys.contains);
+    await _saveHistory();
+  }
+
+  Stream<BeamFileIndexProgress> _scan(
+    int generation,
+    Iterable<BeamFileIndexSource> configs, {
+    Set<String>? pruneSourceIds,
+  }) async* {
     if (generation != _generation) {
       return;
     }
 
     final visited = <_FileKey>{};
+    final seen = <_FileKey>{};
     final unavailableSources = <String>{};
     final pending = Queue<_PendingFolder>.of(configs.map((config) => (config: config, file: null)));
     var isLimited = false;
@@ -214,6 +238,7 @@ class BeamFileIndex {
           }
 
           visited.add(key);
+          seen.add(key);
           final file = BeamIndexedFile(sourceId: config.id, sourceLabel: config.label, entry: child, folders: folders, category: config.category);
           if (child.isDirectory) {
             if (folders.length < 64) {
@@ -241,6 +266,11 @@ class BeamFileIndex {
       }
     }
     if (generation == _generation) {
+      if (pruneSourceIds != null && !isLimited) {
+        _entries.removeWhere(
+          (key, _) => pruneSourceIds.contains(key.$1) && !unavailableSources.contains(key.$1) && !seen.contains(key),
+        );
+      }
       yield progress(complete: true);
     }
   }

@@ -235,6 +235,20 @@ class _BeamFileBrowserPageState extends State<BeamFileBrowserPage> {
           files.add(await widget.source.prepareSend(entry));
         }
       }
+      if (files.isEmpty) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(skippedEmptyFolders ? t.beam.emptyFoldersSkipped : t.beam.emptyFolder)));
+        }
+        setState(() {
+          _selected.clear();
+          _selecting = false;
+        });
+        added = true;
+        return;
+      }
+      if (!validBeamTransferPaths(files.map((file) => file.name))) {
+        throw const FormatException('Conflicting relative paths');
+      }
       if (!mounted) return;
       await add(files);
       added = true;

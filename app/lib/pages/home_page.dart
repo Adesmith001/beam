@@ -35,7 +35,7 @@ enum HomeTab {
   final IconData icon;
 
   static const beamDestinations = [files, send, transfers, settings];
-  static const desktopDestinations = [files, receive, send, settings];
+  static const desktopDestinations = [files, receive, send, transfers, settings];
 
   HomeTab get beamDestination => this == receive ? send : this;
 
@@ -204,7 +204,7 @@ class _HomePageState extends State<HomePage> with Refena {
                           const SendTab(),
                         ],
                         const SettingsTab(),
-                        if (isBeamMobile) const TransfersTab(),
+                        const TransfersTab(),
                       ],
                     ),
                     if (_dragAndDropIndicator)

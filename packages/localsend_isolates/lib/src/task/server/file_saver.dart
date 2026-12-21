@@ -224,23 +224,20 @@ Future<(String, String?, String)> digestFilePathAndPrepareDirectory({
   fileName = components.join('/');
 
   if (parentDirectory.startsWith('content://')) {
-    final String documentUri;
-    if (fileName.contains('/')) {
-      try {
-        await android_channel.createMissingDirectoriesAndroid(parentUri: parentDirectory, fileName: fileName, createdDirectories: createdDirectories);
-      } catch (e) {
-        _logger.warning('Could not create missing directories', e);
-      }
-      documentUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: fileName.parentPath());
-    } else {
-      // root directory
-      documentUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: null);
-    }
-
-    // destinationUri is for the history
-    // documentUri is for SAF to save the file, it should point to the parent directory
-    final destinationUri = ContentUriHelper.convertTreeUriToDocumentUri(treeUri: parentDirectory, suffix: fileName);
-    return (destinationUri, documentUri, p.basename(fileName));
+    final relativeDirectory = components.length > 1 ? components.sublist(0, components.length - 1).join('/') : '';
+    // Resolve the real child document IDs from the provider. Never swallow
+    // failures: writing into the root folder after failing to create a
+    // subfolder would silently lose the folder structure. Errors also fail
+    // loudly when the persisted grant is read-only.
+    final targetDirectoryUri = await android_channel.prepareSafParentAndroid(
+      parentUri: parentDirectory,
+      relativeDirectory: relativeDirectory,
+    );
+    if (relativeDirectory.isNotEmpty) createdDirectories.add(relativeDirectory);
+    // Returned for callers that display it; saving uses the documentUri parent
+    // and `createDocument` returns the final (provider-chosen) file URI.
+    final destinationUri = '$targetDirectoryUri/${Uri.encodeComponent(components.last)}';
+    return (destinationUri, targetDirectoryUri, components.last);
   }
 
   final actualFileName = components.last;

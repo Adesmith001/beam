@@ -25,7 +25,7 @@ Future<void> setupStatusBar() async {
 }
 
 Future<void> removeExistingDestinationAccess() async {
-  await _methodChannel.invokeMethod('removeExistingDestinationAccess');
+  await _methodChannel.invokeMethod('removeDestinationFolderAccess');
 }
 
 Future<void> persistDestinationFolderAccess(String path) async {

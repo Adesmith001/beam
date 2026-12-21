@@ -43,6 +43,20 @@ class ContentUriHelper {
     return '$folderName/${decoded.substring(parentPrefix.length)}';
   }
 
+  /// A short readable name for a SAF tree or document folder URI.
+  static String describeDirectoryUri(String uri) {
+    final treePath = getPathFromTreeUri(uri);
+    if (treePath != null) {
+      return getEntityNameFromPath(treePath) ?? treePath;
+    }
+    final segments = Uri.tryParse(uri)?.pathSegments ?? const <String>[];
+    if (segments.isNotEmpty && segments.last.isNotEmpty) {
+      final pieces = segments.last.split(':').last.split('/').where((s) => s.isNotEmpty).toList();
+      return pieces.isEmpty ? segments.last : pieces.last;
+    }
+    return uri;
+  }
+
   /// Converts
   /// content://com.android.externalstorage.documents/tree/primary%3ALocalSend
   /// to

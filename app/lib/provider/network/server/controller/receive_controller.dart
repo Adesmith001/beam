@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:collection/collection.dart';
 import 'package:flutter/material.dart';
 import 'package:localsend_app/gen/strings.g.dart';
@@ -23,6 +24,7 @@ import 'package:localsend_app/provider/security_provider.dart';
 import 'package:localsend_app/provider/selection/selected_receiving_files_provider.dart';
 import 'package:localsend_app/provider/settings_provider.dart';
 import 'package:localsend_app/util/native/directories.dart';
+import 'package:localsend_app/util/native/ios_beam_file_source.dart';
 import 'package:localsend_app/util/native/platform_check.dart';
 import 'package:localsend_app/util/native/receive_storage.dart';
 import 'package:localsend_app/util/native/tray_helper.dart';
@@ -78,7 +80,15 @@ class ReceiveController {
     }
 
     final settings = server.ref.read(settingsProvider);
-    final destinationDir = settings.destination ?? await getDefaultDestinationDirectory();
+    var destinationDir = settings.destination ?? await getDefaultDestinationDirectory();
+    if (Platform.isIOS && settings.destination != null && !destinationDir.startsWith('content://')) {
+      try {
+        destinationDir = await activateIosBeamReceiveFolder(destinationDir);
+      } catch (error, stackTrace) {
+        _logger.warning('Could not reactivate iOS receive folder access, using default destination', error, stackTrace);
+        destinationDir = await getDefaultDestinationDirectory();
+      }
+    }
     final cacheDir = await getCacheDirectory();
     final sessionId = event.sessionId;
     final files = {
@@ -738,6 +748,10 @@ class ReceiveController {
 
   /// Updates the "saveToGallery" setting for the current session.
   void setSessionSaveToGallery(bool saveToGallery) {
+    final session = server.getStateOrNull()?.session;
+    if (session != null && saveToGallery && session.containsDirectories) {
+      saveToGallery = false;
+    }
     server.setState(
       (oldState) => oldState?.copyWith(
         session: oldState.session?.copyWith(

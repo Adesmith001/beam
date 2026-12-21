@@ -167,6 +167,40 @@ void main() {
 
     expect(index.search('').single.entry.id, 'current');
   });
+
+  test('refreshIncremental keeps cached results while scanning and prunes only reachable sources', () async {
+    final index = BeamFileIndex();
+    final sourceA = _Source({
+      null: [_file('old', 'Old Report.txt')],
+    });
+    final sourceB = _Source({
+      null: [_file('keep', 'Keep Note.txt')],
+    });
+    await index.refresh([_config('a', sourceA), _config('b', sourceB)]).drain<void>();
+    await index.toggleFavorite(index.search('Old').single);
+
+    final delayed = Completer<List<BeamFileEntry>>();
+    final nextA = _Source({null: const []}, pending: delayed.future);
+    sourceB.entries.clear(); // source B becomes unreachable
+
+    final scanning = index.refreshIncremental([_config('a', nextA), _config('b', sourceB)]).drain<void>();
+    await Future<void>.delayed(Duration.zero);
+    // Cached entries are visible immediately during an incremental scan.
+    expect(index.search('Old'), isNotEmpty);
+    expect(index.search('Keep'), isNotEmpty);
+
+    delayed.complete([_file('new', 'New Plan.txt')]);
+    await scanning;
+
+    expect(index.search('Old'), isEmpty);
+    expect(index.search('New'), hasLength(1));
+    // Entries from sources that failed to list are preserved.
+    expect(index.search('Keep'), hasLength(1));
+
+    await index.removeEntries(index.search('New'));
+    expect(index.search('New'), isEmpty);
+    expect(index.favorites, isEmpty);
+  });
 }
 
 BeamFileEntry _file(String id, String name) => BeamFileEntry(id: id, name: name, isDirectory: false);
